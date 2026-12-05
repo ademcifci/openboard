@@ -1,0 +1,50 @@
+# Rust core on Windows and a compile check for the WinUI solution.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - core/**
+      - windows/**
+      - .github/workflows/windows.yml
+  pull_request:
+    paths:
+      - core/**
+      - windows/**
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Rust formatting
+        run: cargo fmt --check
+        working-directory: core
+      - name: Rust lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: core
+      - name: Rust tests
+        run: cargo test --locked
+        working-directory: core
+      - name: Rust library and CLI
+        run: cargo build --locked --release --lib --bin openboard
+        working-directory: core
+      - name: Copy DLL for WinUI
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path windows/runtimes/win-x64/native | Out-Null
+          Copy-Item core/target/release/openboard_core.dll windows/runtimes/win-x64/native/
+      - name: Build WinUI solution
+        run: dotnet build windows/OpenBoard.sln -c Release -p:Platform=x64

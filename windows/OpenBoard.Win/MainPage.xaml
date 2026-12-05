@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="OpenBoard_Win.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpenBoard_Win"
+    Background="Transparent">
+    <Page.Resources>
+        <DataTemplate x:Key="HomeTaskRowTemplate" x:DataType="local:HomeTaskRow">
+            <Button
+                Margin="0,0,0,6"
+                Click="OnHomeTaskClick"
+                Style="{StaticResource OpenBoardTileButtonStyle}"
+                Tag="{x:Bind}">
+                <Border Style="{StaticResource OpenBoardStatCardStyle}">
+                    <StackPanel Spacing="2">
+                        <TextBlock
+                            FontFamily="Cascadia Mono"
+                            FontSize="11"
+                            Foreground="{StaticResource OpenBoardMutedBrush}"
+                            Text="{x:Bind Label}" />
+                        <TextBlock
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource OpenBoardPageTextBrush}"
+                            Text="{x:Bind Title}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Style="{StaticResource OpenBoardStatLabelStyle}"
+                            Text="{x:Bind ProjectKey}" />
+                    </StackPanel>
+                </Border>
+            </Button>
+        </DataTemplate>
+    </Page.Resources>
+    <ScrollViewer
+        Padding="32,28,32,32"
+        HorizontalContentAlignment="Stretch"
+        VerticalScrollBarVisibility="Auto">
+        <StackPanel
+            x:Name="HomeRoot"
+            HorizontalAlignment="Stretch"
+            MaxWidth="1200"
+            Spacing="28">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock x:Name="GreetingText" Style="{StaticResource OpenBoardPageTitleStyle}" />
+                    <TextBlock x:Name="DateText" Style="{StaticResource OpenBoardDisplaySubtitle}" />
+                </StackPanel>
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+                    <Button
+                        Click="OnSearchClick"
+                        Content="Search"
+                        Style="{StaticResource BoardToolbarButtonStyle}" />
+                    <Button
+                        Click="OnRefreshClick"
+                        Content="Refresh"
+                        Style="{StaticResource BoardToolbarButtonStyle}" />
+                </StackPanel>
+            </Grid>
+
+            <InfoBar
+                x:Name="StatusBar"
+                IsOpen="False"
+                Severity="Informational" />
+
+            <StackPanel
+                x:Name="EmptyState"
+                Padding="32"
+                HorizontalAlignment="Stretch"
+                Spacing="12"
+                Visibility="Collapsed">
+                <TextBlock
+                    FontSize="20"
+                    FontWeight="SemiBold"
+                    Foreground="{StaticResource OpenBoardPageTextBrush}"
+                    Text="No spaces yet" />
+                <TextBlock
+                    Foreground="{StaticResource OpenBoardMutedBrush}"
+                    Text="Create a project in the sidebar, import JSON from the palette (Ctrl+K), or load sample data."
+                    TextWrapping="WrapWholeWords" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        Click="OnEmptyCreateClick"
+                        Content="Create in sidebar"
+                        Style="{StaticResource ObAccentButtonStyle}" />
+                    <Button Click="OnSearchClick" Content="Open palette" Style="{StaticResource BoardToolbarButtonStyle}" />
+                    <Button Click="OnImportSampleClick" Content="Sample data" Style="{StaticResource BoardToolbarButtonStyle}" />
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="HomeBody" Spacing="28">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="OVERDUE" />
+                        <TextBlock
+                            x:Name="OverdueEmpty"
+                            Foreground="{StaticResource OpenBoardMutedBrush}"
+                            Text="Nothing overdue."
+                            Visibility="Collapsed" />
+                        <ItemsControl x:Name="OverdueTasks" ItemTemplate="{StaticResource HomeTaskRowTemplate}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="8">
+                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="DUE THIS WEEK" />
+                        <TextBlock
+                            x:Name="DueWeekEmpty"
+                            Foreground="{StaticResource OpenBoardMutedBrush}"
+                            Text="Nothing due this week."
+                            Visibility="Collapsed" />
+                        <ItemsControl x:Name="DueWeekTasks" ItemTemplate="{StaticResource HomeTaskRowTemplate}" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Spacing="8">
+                    <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="IN PROGRESS" />
+                    <TextBlock
+                        x:Name="InProgressEmpty"
+                        Foreground="{StaticResource OpenBoardMutedBrush}"
+                        Text="Nothing in progress."
+                        Visibility="Collapsed" />
+                    <ItemsControl x:Name="InProgressTasks" ItemTemplate="{StaticResource HomeTaskRowTemplate}" />
+                </StackPanel>
+
+                <StackPanel Spacing="10">
+                    <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="PROJECTS" />
+                        <ItemsControl x:Name="ProjectTiles">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsWrapGrid ItemWidth="260" Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:HomeProjectTile">
+                                <Button
+                                    Margin="0,0,12,12"
+                                    Click="OnProjectTileClick"
+                                    Style="{StaticResource OpenBoardTileButtonStyle}"
+                                    Tag="{x:Bind Id}">
+                                    <Border Style="{StaticResource OpenBoardStatCardStyle}">
+                                        <StackPanel Spacing="8">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <TextBlock
+                                                    FontSize="15"
+                                                    Text="{x:Bind Icon}"
+                                                    Visibility="{x:Bind IconVisibility}" />
+                                                <TextBlock
+                                                    FontFamily="Cascadia Mono"
+                                                    FontSize="12"
+                                                    Foreground="{StaticResource OpenBoardMutedBrush}"
+                                                    Text="{x:Bind Key}" />
+                                            </StackPanel>
+                                            <TextBlock
+                                                FontSize="17"
+                                                FontWeight="SemiBold"
+                                                Foreground="{StaticResource OpenBoardPageTextBrush}"
+                                                Text="{x:Bind Name}"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <ProgressBar
+                                                Maximum="100"
+                                                Value="{x:Bind DonePercent}"
+                                                Height="4" />
+                                            <TextBlock Style="{StaticResource OpenBoardStatLabelStyle}" Text="{x:Bind Summary}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

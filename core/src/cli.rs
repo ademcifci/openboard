@@ -3,12 +3,12 @@
 //! name; `src/bin/openboard.rs` is the same command for `cargo run` and tests.
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
 
 use serde_json::Value;
 
 use crate::ProjectStore;
 use crate::agent::{self, Command};
+use crate::paths;
 
 /// Runs one command line (the arguments after the program name) and returns its exit status.
 pub fn run(mut args: Vec<String>) -> i32 {
@@ -27,10 +27,6 @@ pub fn run(mut args: Vec<String>) -> i32 {
         }
         Command::Refused(message) => return fail(&message),
         _ => {}
-    }
-    // The app creates the store; an agent pointed at a missing file is most likely a typo.
-    if !std::path::Path::new(&store_path).exists() {
-        return fail(&format!("No OpenBoard data at {store_path}. Open the app once, or pass --store <path>."));
     }
     let store = match ProjectStore::open(store_path) {
         Ok(store) => store,
@@ -81,8 +77,7 @@ fn take_store_option(args: &mut Vec<String>) -> Option<String> {
 }
 
 fn default_store() -> String {
-    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
-    let path = home.join("Library/Application Support/OpenBoard/OpenBoard.sqlite");
+    let path = paths::default_store_path();
     // Data kept under the app's previous name comes along the first time.
     let _ = crate::previous::adopt_data(&path);
     path.to_string_lossy().into_owned()

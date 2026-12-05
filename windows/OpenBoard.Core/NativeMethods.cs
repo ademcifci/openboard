@@ -1,0 +1,214 @@
+using System.Runtime.InteropServices;
+
+namespace OpenBoard.Core;
+
+internal static class NativeMethods
+{
+    private const string LibraryName = "openboard_core.dll";
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_default_store_path();
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_projects_json(nint pathUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_projects_all_json(nint pathUtf8, byte includeArchived);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_set_project_archived(nint pathUtf8, nint projectIdUtf8, byte archived);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_move_project(nint pathUtf8, nint projectIdUtf8, uint index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_project(nint pathUtf8, nint nameUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_update_project_json(nint pathUtf8, nint jsonUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_board_json(nint pathUtf8, nint projectIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_task(nint pathUtf8, nint laneIdUtf8, nint titleUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_move_task(nint pathUtf8, nint taskIdUtf8, nint laneIdUtf8, uint index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_update_task(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint taskIdUtf8,
+        nint titleUtf8,
+        nint notesUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_search_json(nint pathUtf8, nint queryUtf8, uint limit);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_export_json(nint pathUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_import_json(nint pathUtf8, nint jsonUtf8, nint modeUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_archive_task(nint pathUtf8, nint projectIdUtf8, nint taskIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_delete_task(nint pathUtf8, nint projectIdUtf8, nint taskIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_set_task_status(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint taskIdUtf8,
+        nint statusUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_save_task_json(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint taskIdUtf8,
+        nint payloadJsonUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_archived_tasks_json(nint pathUtf8, nint projectIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_restore_task(nint pathUtf8, nint projectIdUtf8, nint taskIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_project_context_json(nint pathUtf8, nint projectIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_label(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint nameUtf8,
+        nint colorUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_update_label(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint labelIdUtf8,
+        nint nameUtf8,
+        nint colorUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_delete_label(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint labelIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_module(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint nameUtf8,
+        nint descriptionUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_update_module(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint moduleIdUtf8,
+        nint nameUtf8,
+        nint descriptionUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_delete_module(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint moduleIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_export_project_json(nint pathUtf8, nint projectIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_delete_project(nint pathUtf8, nint projectIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_pins_json(nint pathUtf8, nint projectIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_pin_item(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint kindUtf8,
+        nint itemIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_unpin_item(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint kindUtf8,
+        nint itemIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_lane(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint nameUtf8,
+        nint statusUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_rename_lane(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint laneIdUtf8,
+        nint nameUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_set_lane_status(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint laneIdUtf8,
+        nint statusUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_move_lane(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint laneIdUtf8,
+        uint index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_delete_lane(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint laneIdUtf8,
+        nint moveTasksToUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_move_pin(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint pinIdUtf8,
+        uint index);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_task_history_json(nint pathUtf8, nint taskIdUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_set_task_labels(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint taskIdUtf8,
+        nint labelIdsJsonUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_update_task_fields(
+        nint pathUtf8,
+        nint projectIdUtf8,
+        nint taskIdUtf8,
+        nint priorityUtf8,
+        nint kindUtf8,
+        nint moduleIdUtf8,
+        nint dueDateUtf8);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void openboard_string_free(nint value);
+}

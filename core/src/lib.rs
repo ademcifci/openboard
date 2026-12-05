@@ -4,7 +4,9 @@ pub mod agent;
 pub mod cli;
 mod db;
 mod error;
+mod ffi;
 mod model;
+pub mod paths;
 pub mod previous;
 mod search;
 mod store;
@@ -23,4 +25,10 @@ pub use transfer::{ImportMode, ImportSummary};
 #[uniffi::export]
 pub fn run_command_line(arguments: Vec<String>) -> i32 {
     cli::run(arguments)
+}
+
+/// Default SQLite store path on this platform (same file the GUI app uses).
+#[uniffi::export]
+pub fn default_store_path() -> String {
+    paths::default_store_path().to_string_lossy().into_owned()
 }

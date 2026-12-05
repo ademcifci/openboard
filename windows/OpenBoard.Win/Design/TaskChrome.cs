@@ -1,0 +1,140 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.UI;
+
+namespace OpenBoard_Win.Design;
+
+public static class TaskChrome
+{
+    public static string KindSymbol(string kind) => kind.ToLowerInvariant() switch
+    {
+        "bug" => "\uE90F",
+        "feature" => "\uE734",
+        "improvement" => "\uE70E",
+        _ => "\uE7C3",
+    };
+
+    public static string PriorityLabel(string priority) => priority.ToLowerInvariant() switch
+    {
+        "urgent" => "Urgent",
+        "high" => "High",
+        "medium" => "Medium",
+        "low" => "Low",
+        _ => string.Empty,
+    };
+
+    public static FrameworkElement KindIcon(string kind)
+    {
+        var color = KindColor(kind);
+        return new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(5),
+            Background = BrushWithAlpha(color, 30),
+            Child = new FontIcon
+            {
+                Glyph = KindSymbol(kind),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(color),
+            },
+        };
+    }
+
+    public static Border CreateChip(UIElement content)
+    {
+        return new Border
+        {
+            Padding = new Thickness(6, 3, 6, 3),
+            MinHeight = 22,
+            CornerRadius = new CornerRadius(4),
+            Background = TryBrush("OpenBoardComposerBrush")
+                ?? new SolidColorBrush(Color.FromArgb(255, 240, 240, 244)),
+            BorderBrush = TryBrush("OpenBoardDividerBrush")
+                ?? new SolidColorBrush(Color.FromArgb(255, 220, 220, 228)),
+            BorderThickness = new Thickness(1),
+            Child = content,
+        };
+    }
+
+    public static Border CreateTextChip(string text, bool muted = true)
+    {
+        var brush = muted
+            ? (TryBrush("OpenBoardMutedBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.Gray))
+            : (TryBrush("OpenBoardPageTextBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.Black));
+        return CreateChip(new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            FontWeight = muted
+                ? Microsoft.UI.Text.FontWeights.Normal
+                : Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = brush,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+    }
+
+    public static Border CreateDueChip(string dueDate, bool done)
+    {
+        var overdue = !done
+            && DateOnly.TryParse(dueDate, out var date)
+            && date < DateOnly.FromDateTime(DateTime.Today);
+        var foreground = overdue
+            ? (TryBrush("OpenBoardErrorBrush") ?? new SolidColorBrush(Color.FromArgb(255, 196, 43, 28)))
+            : (TryBrush("OpenBoardMutedBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.Gray));
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        panel.Children.Add(new FontIcon
+        {
+            Glyph = "\uE787",
+            FontSize = 10,
+            Foreground = foreground,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = dueDate,
+            FontSize = 11,
+            Foreground = foreground,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        return CreateChip(panel);
+    }
+
+    public static Border CreateLabelChip(string text)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        panel.Children.Add(new Ellipse
+        {
+            Width = 6,
+            Height = 6,
+            Fill = TryBrush("OpenBoardMutedBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.Gray),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = 11,
+            Foreground = TryBrush("OpenBoardMutedBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.Gray),
+            MaxWidth = 120,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        return CreateChip(panel);
+    }
+
+    private static Color KindColor(string kind) => kind.ToLowerInvariant() switch
+    {
+        "bug" => Color.FromArgb(255, 219, 68, 55),
+        "feature" => Color.FromArgb(255, 92, 83, 201),
+        "improvement" => Color.FromArgb(255, 34, 139, 94),
+        _ => Color.FromArgb(255, 41, 126, 201),
+    };
+
+    private static SolidColorBrush BrushWithAlpha(Color color, byte alpha) =>
+        new(Color.FromArgb(alpha, color.R, color.G, color.B));
+
+    private static Brush? TryBrush(string key) =>
+        Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null;
+}

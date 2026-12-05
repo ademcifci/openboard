@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="OpenBoard_Win.TaskPanelPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+    <Grid Padding="14,14,14,16" RowDefinitions="Auto,*">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <ToggleButton
+                    x:Name="TabDetails"
+                    Click="OnTabClick"
+                    Content="Details"
+                    IsChecked="True"
+                    Style="{StaticResource InspectorTabStyle}"
+                    Tag="details" />
+                <ToggleButton
+                    x:Name="TabHistory"
+                    Click="OnTabClick"
+                    Content="History"
+                    Style="{StaticResource InspectorTabStyle}"
+                    Tag="history" />
+            </StackPanel>
+            <Button
+                x:Name="PinButton"
+                Grid.Column="1"
+                Width="36"
+                Height="36"
+                Padding="0"
+                Click="OnPinClick"
+                Style="{StaticResource BoardToolbarButtonStyle}">
+                <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="14" />
+            </Button>
+            <Button
+                x:Name="OpenButton"
+                Grid.Column="2"
+                Width="36"
+                Height="36"
+                Padding="0"
+                Click="OnOpenEditorClick"
+                Style="{StaticResource BoardToolbarButtonStyle}">
+                <FontIcon Glyph="&#xE740;" FontSize="14" />
+            </Button>
+            <Button
+                x:Name="CloseButton"
+                Grid.Column="3"
+                Width="36"
+                Height="36"
+                Padding="0"
+                Click="OnCloseClick"
+                Content="&#xE711;"
+                FontFamily="Segoe Fluent Icons"
+                FontSize="12"
+                Style="{StaticResource BoardToolbarButtonStyle}" />
+        </Grid>
+
+        <ScrollViewer
+            x:Name="DetailsScroll"
+            Grid.Row="1"
+            Margin="0,14,0,0"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <Border Style="{StaticResource ObPanelStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock
+                            x:Name="InspectorIdText"
+                            FontFamily="Cascadia Mono"
+                            FontSize="12"
+                            Foreground="{StaticResource OpenBoardMutedBrush}" />
+                        <TextBox
+                            x:Name="InspectorTitleBox"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            PlaceholderText="Work item title"
+                            Style="{StaticResource OpenBoardFieldStyle}"
+                            TextChanged="OnFieldChanged" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource ObPanelStyle}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock
+                                Style="{StaticResource OpenBoardSectionLabelStyle}"
+                                Text="NOTES"
+                                VerticalAlignment="Center" />
+                            <ToggleButton
+                                x:Name="NotesPreviewOnlyToggle"
+                                Grid.Column="1"
+                                Click="OnNotesModeClick"
+                                Content="Preview"
+                                Style="{StaticResource InspectorTabStyle}" />
+                        </Grid>
+                        <StackPanel x:Name="NotesHost" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource ObPanelStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="PROPERTIES" />
+                        <Grid
+                            x:Name="PriorityTypeGrid"
+                            ColumnDefinitions="*,*"
+                            ColumnSpacing="8">
+                            <ComboBox
+                                x:Name="PriorityBox"
+                                Grid.Column="0"
+                                Header="Priority"
+                                SelectionChanged="OnChoiceChanged"
+                                Style="{StaticResource OpenBoardFieldComboStyle}" />
+                            <ComboBox
+                                x:Name="TypeBox"
+                                Grid.Column="1"
+                                Header="Type"
+                                SelectionChanged="OnChoiceChanged"
+                                Style="{StaticResource OpenBoardFieldComboStyle}" />
+                        </Grid>
+                        <ComboBox
+                            x:Name="ModuleBox"
+                            Header="Module"
+                            SelectionChanged="OnChoiceChanged"
+                            Style="{StaticResource OpenBoardFieldComboStyle}" />
+                        <TextBox
+                            x:Name="DueDateBox"
+                            Header="Due date"
+                            PlaceholderText="YYYY-MM-DD"
+                            Style="{StaticResource OpenBoardFieldStyle}"
+                            TextChanged="OnFieldChanged" />
+                        <StackPanel Spacing="6">
+                            <TextBlock
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource OpenBoardPageTextBrush}"
+                                Text="Labels" />
+                            <StackPanel x:Name="LabelsPanel" Spacing="6" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="MoveLaneBox"
+                            Header="Lane"
+                            SelectionChanged="OnChoiceChanged"
+                            Style="{StaticResource OpenBoardFieldComboStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Name="SaveButton"
+                        Click="OnSaveClick"
+                        Content="Save"
+                        Style="{StaticResource ObAccentButtonStyle}"
+                        Visibility="Collapsed" />
+                    <Button
+                        Click="OnDoneClick"
+                        Content="Mark done"
+                        Style="{StaticResource BoardToolbarButtonStyle}" />
+                    <Button Click="OnArchiveClick" Content="Archive" Style="{StaticResource ObSubtleButtonStyle}" />
+                </StackPanel>
+                <TextBlock
+                    x:Name="PanelStatus"
+                    FontSize="12"
+                    Foreground="{StaticResource OpenBoardMutedBrush}"
+                    TextWrapping="WrapWholeWords" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer
+            x:Name="HistoryScroll"
+            Grid.Row="1"
+            Margin="0,14,0,0"
+            Visibility="Collapsed"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="HistoryHost" Spacing="8" />
+        </ScrollViewer>
+    </Grid>
+</Page>

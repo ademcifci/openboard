@@ -26,7 +26,7 @@ pub enum ImportMode {
     Merge,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ImportSummary {
     pub projects: u32,
     pub tasks: u32,

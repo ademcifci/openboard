@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="OpenBoard_Win.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpenBoard_Win"
+    Title="OpenBoard">
+    <Window.SystemBackdrop>
+        <MicaBackdrop Kind="Base" />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar
+            x:Name="AppTitleBar"
+            Title="OpenBoard"
+            Background="Transparent">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="Assets/AppIcon.ico" />
+            </TitleBar.IconSource>
+        </TitleBar>
+
+        <MenuBar
+            x:Name="ShellMenuBar"
+            Grid.Row="1"
+            Background="Transparent">
+            <MenuBarItem Title="File">
+                <MenuFlyoutItem Click="OnMenuNewTaskClick" Text="New work item…" />
+                <MenuFlyoutItem Click="OnMenuNewProjectClick" Text="New project…" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuImportClick" Text="Import…" />
+                <MenuFlyoutItem Click="OnMenuExportClick" Text="Export…" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuSettingsClick" Text="Settings…" />
+            </MenuBarItem>
+            <MenuBarItem Title="Project">
+                <MenuFlyoutItem Click="OnMenuChangeIconClick" Text="Change icon…" />
+                <MenuFlyoutItem Click="OnMenuRenameProjectClick" Text="Rename…" />
+                <MenuFlyoutItem Click="OnMenuProjectSettingsClick" Text="Project settings…" />
+                <MenuFlyoutItem Click="OnMenuEditThemeClick" Text="Edit theme…" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuNewModuleClick" Text="New module…" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuExportProjectClick" Text="Export project…" />
+                <MenuFlyoutItem Click="OnMenuArchivedTasksClick" Text="Archived work items…" />
+                <MenuFlyoutItem Click="OnMenuManageProjectsClick" Text="Manage projects…" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuArchiveProjectClick" Text="Archive project" />
+                <MenuFlyoutItem Click="OnMenuDeleteProjectClick" Text="Delete project…" />
+            </MenuBarItem>
+            <MenuBarItem Title="Task">
+                <MenuFlyoutItem Click="OnMenuTaskOpenClick" Text="Open…" />
+                <MenuFlyoutItem Click="OnMenuTaskRenameClick" Text="Rename" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuTaskNextLaneClick" Text="Move to next lane" />
+                <MenuFlyoutItem Click="OnMenuTaskPrevLaneClick" Text="Move to previous lane" />
+                <MenuFlyoutItem Click="OnMenuTaskDoneClick" Text="Mark as done" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuTaskArchiveClick" Text="Archive task" />
+                <MenuFlyoutItem Click="OnMenuTaskDeleteClick" Text="Delete task…" />
+            </MenuBarItem>
+            <MenuBarItem x:Name="ViewMenuBarItem" Title="View">
+                <MenuFlyoutItem Click="OnMenuSearchClick" Text="Search…" />
+                <MenuFlyoutSubItem x:Name="GoToProjectSubItem" Text="Go to project" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuHomeClick" Text="Home" />
+                <MenuFlyoutItem Click="OnMenuOverviewClick" Text="Overview" />
+                <MenuFlyoutItem Click="OnMenuBoardClick" Text="Board" />
+                <MenuFlyoutItem Click="OnMenuModulesClick" Text="Modules" />
+                <MenuFlyoutItem Click="OnMenuLabelsClick" Text="Labels" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Click="OnMenuNextProjectClick" Text="Next project" />
+                <MenuFlyoutItem Click="OnMenuPrevProjectClick" Text="Previous project" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem
+                    x:Name="MenuTogglePageFrameItem"
+                    Click="OnMenuTogglePageFrameClick"
+                    Text="Hide page frame" />
+                <MenuFlyoutItem Click="OnMenuToggleSidebarClick" Text="Hide sidebar" />
+            </MenuBarItem>
+        </MenuBar>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="248" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="TaskPanelColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="SidebarHost" Grid.Column="0">
+                <Rectangle x:Name="SidebarGradient" />
+                <Rectangle
+                    x:Name="SidebarGrain"
+                    Fill="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    IsHitTestVisible="False"
+                    Opacity="0.12" />
+                <Grid Padding="12,10,12,12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock
+                        Grid.Row="0"
+                        Margin="6,6,6,10"
+                        FontSize="18"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource SidebarPrimaryBrush}"
+                        Text="OpenBoard" />
+
+                    <Button
+                        x:Name="PaletteShortcutButton"
+                        Grid.Row="1"
+                        Margin="0,0,0,8"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        Click="OnPaletteShortcutClick"
+                        Style="{StaticResource SidebarGlassButtonStyle}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock
+                                Foreground="{StaticResource SidebarSecondaryBrush}"
+                                Text="Find anything…" />
+                            <TextBlock
+                                Grid.Column="1"
+                                FontFamily="Cascadia Mono"
+                                FontSize="11"
+                                Foreground="{StaticResource SidebarSecondaryBrush}"
+                                Text="Ctrl+K" />
+                        </Grid>
+                    </Button>
+
+                    <StackPanel
+                        x:Name="SidebarNavList"
+                        Grid.Row="2"
+                        Margin="0,0,0,10"
+                        Spacing="2" />
+
+                    <StackPanel
+                        x:Name="ProjectNavHost"
+                        Grid.Row="3"
+                        Margin="0,0,0,8"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="ActiveProjectName"
+                            Margin="6,0,0,4"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource SidebarSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <Grid
+                        x:Name="SpacesHeaderRow"
+                        Grid.Row="4"
+                        Margin="0,0,0,4"
+                        ColumnDefinitions="*,Auto">
+                        <TextBlock
+                            Margin="6,0,0,0"
+                            Style="{StaticResource SidebarSectionHeaderStyle}"
+                            Text="SPACES" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                            <HyperlinkButton
+                                Click="OnManageSpacesClick"
+                                Content="Manage"
+                                FontSize="11"
+                                Foreground="{StaticResource SidebarSecondaryBrush}" />
+                            <HyperlinkButton
+                                Click="OnAllSpacesClick"
+                                Content="All"
+                                FontSize="11"
+                                Foreground="{StaticResource SidebarSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ListView
+                        x:Name="SidebarProjects"
+                        Grid.Row="5"
+                        Margin="0,0,0,6"
+                        IsItemClickEnabled="True"
+                        ItemClick="OnSidebarProjectItemClick"
+                        SelectionChanged="OnSidebarProjectSelectionChanged"
+                        SelectionMode="Single">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="BorderThickness" Value="0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:SidebarProjectRow">
+                                <Border
+                                    Padding="8,6"
+                                    Background="{x:Bind RowBackground}"
+                                    BorderBrush="{x:Bind RowBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock
+                                            Width="22"
+                                            VerticalAlignment="Center"
+                                            FontSize="14"
+                                            Text="{x:Bind Icon}"
+                                            Visibility="{x:Bind EmojiVisibility}" />
+                                        <Ellipse
+                                            Width="7"
+                                            Height="7"
+                                            VerticalAlignment="Center"
+                                            Fill="{x:Bind DotBrush}"
+                                            Visibility="{x:Bind DotVisibility}" />
+                                        <TextBlock
+                                            Width="44"
+                                            VerticalAlignment="Center"
+                                            FontFamily="Cascadia Mono"
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            Foreground="{StaticResource SidebarPrimaryBrush}"
+                                            Text="{x:Bind Key}" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Foreground="{StaticResource SidebarPrimaryBrush}"
+                                            Opacity="{x:Bind NameOpacity}"
+                                            Text="{x:Bind Name}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Button
+                        x:Name="NewSpaceRevealButton"
+                        Grid.Row="6"
+                        Margin="0,0,0,8"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Click="OnNewSpaceRevealClick"
+                        Content="New space"
+                        Foreground="{StaticResource SidebarSecondaryBrush}"
+                        Style="{StaticResource ObSubtleButtonStyle}"
+                        Visibility="Collapsed" />
+
+                    <StackPanel
+                        x:Name="SpacesComposerRow"
+                        Grid.Row="6"
+                        Margin="0,0,0,8"
+                        Spacing="6"
+                        Visibility="Collapsed">
+                        <TextBox
+                            x:Name="NewProjectBox"
+                            KeyDown="OnNewProjectKeyDown"
+                            PlaceholderText="New space"
+                            Style="{StaticResource SidebarTextBoxStyle}" />
+                        <Button
+                            x:Name="CreateProjectButton"
+                            Click="OnCreateProjectClick"
+                            Content="Create space"
+                            Style="{StaticResource SidebarAccentButtonStyle}" />
+                    </StackPanel>
+
+                    <StackPanel
+                        x:Name="SpaceDotsHost"
+                        Grid.Row="7"
+                        HorizontalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="6" />
+                </Grid>
+            </Grid>
+
+            <Rectangle
+                x:Name="SidebarEdge"
+                Grid.Column="0"
+                Width="1"
+                HorizontalAlignment="Right"
+                Fill="{StaticResource SidebarStrokeBrush}"
+                IsHitTestVisible="False"
+                Opacity="0.65" />
+
+            <Border
+                x:Name="InspectorScrim"
+                Grid.Column="1"
+                Background="#66000000"
+                Tapped="OnInspectorScrimTapped"
+                Visibility="Collapsed" />
+
+            <Grid
+                x:Name="ContentHost"
+                Grid.Column="1"
+                Grid.ColumnSpan="2"
+                MinWidth="360"
+                Padding="10,8,14,14">
+                <Border
+                    x:Name="PageCardShadow"
+                    Margin="0,3,3,0"
+                    Background="#14000000"
+                    CornerRadius="{StaticResource PageCornerRadius}"
+                    IsHitTestVisible="False"
+                    Opacity="0.55" />
+                <Border
+                    x:Name="PageCard"
+                    CornerRadius="{StaticResource PageCornerRadius}"
+                    Translation="0,0,4">
+                    <Frame x:Name="RootFrame" />
+                </Border>
+            </Grid>
+
+            <Grid
+                x:Name="TaskPanelHost"
+                Grid.Column="2"
+                Padding="0,6,12,12"
+                Visibility="Collapsed">
+                <Border
+                    x:Name="TaskPanelCard"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
+                    CornerRadius="12">
+                    <Frame
+                        x:Name="TaskPanelFrame"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch" />
+                </Border>
+            </Grid>
+
+            <InfoBar
+                x:Name="ShellNotice"
+                Grid.ColumnSpan="3"
+                Margin="12,8,12,0"
+                VerticalAlignment="Top"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Success" />
+        </Grid>
+    </Grid>
+</Window>

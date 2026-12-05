@@ -1,0 +1,122 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using OpenBoard.Core;
+using OpenBoard_Win.Design;
+
+namespace OpenBoard_Win;
+
+public sealed partial class BoardPage
+{
+    private Border CreateListRow(TaskSummary task)
+    {
+        var titleBrush = TryBrush("OpenBoardPageTextBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.Black);
+        var mutedBrush = TryBrush("OpenBoardMutedBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        var laneStatus = _board?.Lanes.FirstOrDefault(l => l.Id == task.LaneId)?.Status ?? string.Empty;
+        var done = laneStatus.Equals("done", StringComparison.OrdinalIgnoreCase);
+
+        var grid = new Grid
+        {
+            ColumnSpacing = 12,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto },
+            },
+        };
+
+        Grid.SetColumn(TaskChrome.KindIcon(task.Kind), 0);
+        grid.Children.Add(TaskChrome.KindIcon(task.Kind));
+
+        var textCol = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        if (AppPreferences.ShowTaskIdOnCards)
+        {
+            textCol.Children.Add(new TextBlock
+            {
+                Text = task.Label(_args!.Project.Key),
+                FontFamily = new FontFamily("Cascadia Mono"),
+                FontSize = 11,
+                Foreground = mutedBrush,
+            });
+        }
+
+        textCol.Children.Add(new TextBlock
+        {
+            Text = task.Title,
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = done ? mutedBrush : titleBrush,
+        });
+        Grid.SetColumn(textCol, 1);
+        grid.Children.Add(textCol);
+
+        var meta = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var priority = AppPreferences.ShowPriorityOnCards ? TaskChrome.PriorityLabel(task.Priority) : string.Empty;
+        if (priority.Length > 0)
+        {
+            meta.Children.Add(TaskChrome.CreateTextChip(priority));
+        }
+
+        if (AppPreferences.ShowDueDateOnCards && !string.IsNullOrEmpty(task.DueDate))
+        {
+            meta.Children.Add(TaskChrome.CreateDueChip(task.DueDate, done));
+        }
+
+        if (AppPreferences.ShowModuleOnCards)
+        {
+            var moduleName = ModuleNameForTask(task);
+            if (!string.IsNullOrEmpty(moduleName))
+            {
+                meta.Children.Add(TaskChrome.CreateTextChip(moduleName));
+            }
+        }
+
+        foreach (var name in (AppPreferences.ShowLabelsOnCards ? LabelNamesForTask(task) : []).Take(2))
+        {
+            meta.Children.Add(TaskChrome.CreateLabelChip(name));
+        }
+
+        Grid.SetColumn(meta, 2);
+        grid.Children.Add(meta);
+
+        var pad = AppPreferences.CompactCardDensity ? 10 : 12;
+        var border = new Border
+        {
+            Tag = task,
+            Padding = new Thickness(pad, pad - 2, pad, pad - 2),
+            CornerRadius = new CornerRadius((int)BoardMetrics.CardCorner),
+            Child = grid,
+        };
+        WireTaskCardInteractions(border, task);
+        AttachTaskContextMenu(border, task);
+        StyleTaskCard(border, task.Id == _highlightedTaskId);
+        ToolTipService.SetToolTip(border, $"{task.Label(_args!.Project.Key)} — {task.Title}");
+        return border;
+    }
+
+    private void WireTaskCardInteractions(Border border, TaskSummary task)
+    {
+        border.PointerPressed += OnTaskCardPressed;
+        border.PointerMoved += OnTaskCardMoved;
+        border.PointerReleased += OnTaskCardReleased;
+        border.PointerCanceled += OnTaskCardReleased;
+        border.DoubleTapped += async (_, _) =>
+        {
+            SelectTask(task);
+            if (App.MainWindowInstance is MainWindow shell)
+            {
+                await shell.ShowTaskEditorAsync();
+            }
+        };
+    }
+}

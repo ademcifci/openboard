@@ -1,0 +1,28 @@
+﻿[
+  {
+    "done_tasks": 0,
+    "key": "TP",
+    "labels": [],
+    "lanes": [
+      {
+        "name": "Backlog",
+        "status": "backlog"
+      },
+      {
+        "name": "To Do",
+        "status": "todo"
+      },
+      {
+        "name": "In Progress",
+        "status": "doing"
+      },
+      {
+        "name": "Done",
+        "status": "done"
+      }
+    ],
+    "modules": [],
+    "name": "Test Project",
+    "open_tasks": 1
+  }
+]

@@ -1,0 +1,374 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI.Text;
+
+namespace OpenBoard_Win;
+
+internal static class MarkdownPreview
+{
+    public static void Populate(StackPanel host, string? markdown)
+    {
+        host.Children.Clear();
+        markdown ??= string.Empty;
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            host.Children.Add(new TextBlock
+            {
+                Text = "No notes.",
+                Foreground = BrushOrDefault("OpenBoardMutedBrush"),
+            });
+            return;
+        }
+
+        var inCode = false;
+        string? fenceLang = null;
+        var codeLines = new List<string>();
+        foreach (var rawLine in markdown.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = rawLine;
+            if (line.StartsWith("```", StringComparison.Ordinal))
+            {
+                if (inCode)
+                {
+                    host.Children.Add(BuildCodeFence(fenceLang, codeLines));
+                    codeLines.Clear();
+                    fenceLang = null;
+                    inCode = false;
+                }
+                else
+                {
+                    fenceLang = line.Length > 3 ? line[3..].Trim() : null;
+                    inCode = true;
+                }
+
+                continue;
+            }
+
+            if (inCode)
+            {
+                codeLines.Add(line);
+                continue;
+            }
+
+            AddProseLine(host, line);
+        }
+
+        if (inCode && codeLines.Count > 0)
+        {
+            host.Children.Add(BuildCodeFence(fenceLang, codeLines));
+        }
+    }
+
+    private static void AddProseLine(StackPanel host, string line)
+    {
+        if (line.StartsWith("# ", StringComparison.Ordinal))
+        {
+            host.Children.Add(Heading(line[2..].Trim(), 20, 8, 4));
+            return;
+        }
+
+        if (line.StartsWith("## ", StringComparison.Ordinal))
+        {
+            host.Children.Add(Heading(line[3..].Trim(), 17, 6, 2));
+            return;
+        }
+
+        if (line.StartsWith("### ", StringComparison.Ordinal))
+        {
+            host.Children.Add(Heading(line[4..].Trim(), 15, 4, 2));
+            return;
+        }
+
+        if (line.Trim() is "---" or "***")
+        {
+            host.Children.Add(new Border
+            {
+                Height = 1,
+                Margin = new Thickness(0, 6, 0, 6),
+                Background = BrushOrDefault("OpenBoardDividerBrush"),
+            });
+            return;
+        }
+
+        if (line.StartsWith("- [ ]", StringComparison.Ordinal) || line.StartsWith("- [x]", StringComparison.Ordinal) ||
+            line.StartsWith("- [X]", StringComparison.Ordinal))
+        {
+            var done = line.Length > 5 && line[3] == '[' && (line[5] == 'x' || line[5] == 'X');
+            var block = new TextBlock
+            {
+                Margin = new Thickness(0, 2, 0, 2),
+                Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
+            };
+            AppendInline(block, $"{(done ? "☑" : "☐")} {line[6..].Trim()}");
+            host.Children.Add(block);
+            return;
+        }
+
+        if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
+        {
+            var block = new TextBlock
+            {
+                Margin = new Thickness(0, 2, 0, 2),
+                Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
+            };
+            AppendInline(block, "• " + line[2..].Trim());
+            host.Children.Add(block);
+            return;
+        }
+
+        if (line.StartsWith("> ", StringComparison.Ordinal))
+        {
+            var quoteText = new TextBlock
+            {
+                FontStyle = FontStyle.Italic,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
+            };
+            AppendInline(quoteText, line[2..].Trim());
+            host.Children.Add(new Border
+            {
+                Margin = new Thickness(0, 2, 0, 2),
+                Padding = new Thickness(10, 6, 8, 6),
+                BorderThickness = new Thickness(3, 0, 0, 0),
+                BorderBrush = BrushOrDefault("OpenBoardDividerBrush"),
+                Child = quoteText,
+            });
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            host.Children.Add(new TextBlock { Height = 8 });
+            return;
+        }
+
+        var paragraph = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 2),
+            Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
+        };
+        AppendInline(paragraph, line);
+        host.Children.Add(paragraph);
+    }
+
+    private static TextBlock Heading(string text, double size, double top, double bottom) =>
+        new()
+        {
+            FontSize = size,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
+            Text = text,
+            Margin = new Thickness(0, top, 0, bottom),
+        };
+
+    private static UIElement BuildCodeFence(string? language, IReadOnlyList<string> lines)
+    {
+        var label = string.IsNullOrWhiteSpace(language) ? "code" : language;
+        var body = new StackPanel { Spacing = 2 };
+        foreach (var line in lines)
+        {
+            body.Children.Add(new TextBlock
+            {
+                FontFamily = new FontFamily("Cascadia Mono"),
+                FontSize = 12,
+                Text = line,
+                TextWrapping = TextWrapping.NoWrap,
+                Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
+            });
+        }
+
+        var header = new TextBlock
+        {
+            Text = label,
+            FontSize = 11,
+            FontFamily = new FontFamily("Cascadia Mono"),
+            Foreground = BrushOrDefault("OpenBoardMutedBrush"),
+        };
+        var copy = new Button
+        {
+            Content = "Copy",
+            Padding = new Thickness(8, 2, 8, 2),
+            FontSize = 11,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Style = (Style)Application.Current.Resources["BoardToolbarButtonStyle"],
+        };
+        copy.Click += async (_, _) =>
+        {
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            package.SetText(string.Join('\n', lines));
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+            copy.Content = "Copied";
+            await Task.Delay(1200);
+            copy.Content = "Copy";
+        };
+
+        var chrome = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+        };
+        chrome.Children.Add(header);
+        Grid.SetColumn(copy, 1);
+        chrome.Children.Add(copy);
+
+        return new Border
+        {
+            Margin = new Thickness(0, 6, 0, 6),
+            Padding = new Thickness(10, 8, 10, 10),
+            CornerRadius = new CornerRadius(8),
+            Background = BrushOrDefault("OpenBoardComposerBrush"),
+            BorderBrush = BrushOrDefault("OpenBoardDividerBrush"),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel { Spacing = 6, Children = { chrome, body } },
+        };
+    }
+
+    private static void AppendInline(TextBlock block, string line) => AppendInlineSegment(block, line);
+
+    private static void AppendInlineSegment(TextBlock block, string segment)
+    {
+        if (string.IsNullOrEmpty(segment))
+        {
+            return;
+        }
+
+        var index = 0;
+        while (index < segment.Length)
+        {
+            var next = NextMarker(segment, index, out var kind, out var openerLen);
+            if (next < 0)
+            {
+                block.Inlines.Add(new Run { Text = segment[index..] });
+                return;
+            }
+
+            if (next > index)
+            {
+                block.Inlines.Add(new Run { Text = segment[index..next] });
+            }
+
+            if (kind == "link")
+            {
+                var end = segment.IndexOf(')', next);
+                if (end < 0)
+                {
+                    block.Inlines.Add(new Run { Text = segment[next..] });
+                    return;
+                }
+
+                var inner = segment[(next + 1)..end];
+                var paren = inner.IndexOf("](", StringComparison.Ordinal);
+                if (paren >= 0)
+                {
+                    var linkText = inner[..paren];
+                    var url = inner[(paren + 2)..];
+                    block.Inlines.Add(new Hyperlink
+                    {
+                        NavigateUri = new Uri(url, UriKind.RelativeOrAbsolute),
+                        Inlines = { new Run { Text = linkText } },
+                    });
+                    index = end + 1;
+                    continue;
+                }
+
+                index = next + 1;
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(kind))
+            {
+                block.Inlines.Add(new Run { Text = segment[index..] });
+                return;
+            }
+
+            var close = segment.IndexOf(kind, next + openerLen, StringComparison.Ordinal);
+            if (close < 0)
+            {
+                block.Inlines.Add(new Run { Text = segment[next..] });
+                return;
+            }
+
+            var innerText = segment[(next + openerLen)..close];
+            switch (kind)
+            {
+                case "**":
+                    block.Inlines.Add(new Run { Text = innerText, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                    break;
+                case "*":
+                    block.Inlines.Add(new Run { Text = innerText, FontStyle = FontStyle.Italic });
+                    break;
+                case "~~":
+                    block.Inlines.Add(new Run { Text = innerText, TextDecorations = TextDecorations.Strikethrough });
+                    break;
+                case "`":
+                    block.Inlines.Add(new Run
+                    {
+                        Text = innerText,
+                        FontFamily = new FontFamily("Cascadia Mono"),
+                        FontSize = 12,
+                    });
+                    break;
+            }
+
+            index = close + openerLen;
+        }
+    }
+
+    private static int NextMarker(string line, int index, out string kind, out int openerLen)
+    {
+        kind = string.Empty;
+        openerLen = 0;
+        var linkAt = line.IndexOf('[', index);
+        if (linkAt >= 0)
+        {
+            var closeBracket = line.IndexOf(']', linkAt + 1);
+            if (closeBracket > linkAt + 1 && closeBracket + 1 < line.Length && line[closeBracket + 1] == '(')
+            {
+                kind = "link";
+                openerLen = 1;
+                return linkAt;
+            }
+        }
+
+        var candidates = new List<(int At, string Kind, int Len)>
+        {
+            (line.IndexOf("**", index, StringComparison.Ordinal), "**", 2),
+            (line.IndexOf("~~", index, StringComparison.Ordinal), "~~", 2),
+            (line.IndexOf('`', index), "`", 1),
+        };
+        var italic = -1;
+        for (var i = index; i < line.Length; i++)
+        {
+            if (line[i] == '*' && (i + 1 >= line.Length || line[i + 1] != '*'))
+            {
+                italic = i;
+                break;
+            }
+        }
+
+        if (italic >= 0)
+        {
+            candidates.Add((italic, "*", 1));
+        }
+
+        var best = candidates
+            .Where(candidate => candidate.At >= 0)
+            .OrderBy(candidate => candidate.At)
+            .FirstOrDefault();
+        if (best.At < 0)
+        {
+            return -1;
+        }
+
+        kind = best.Kind;
+        openerLen = best.Len;
+        return best.At;
+    }
+
+    private static Brush BrushOrDefault(string key) =>
+        Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush
+            ? brush
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+}

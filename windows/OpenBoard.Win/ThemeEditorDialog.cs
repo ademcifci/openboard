@@ -1,0 +1,233 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using OpenBoard.Core;
+using OpenBoard_Win.Design;
+
+namespace OpenBoard_Win;
+
+public sealed class ThemeEditorDialog : ContentDialog
+{
+    private static readonly string[][] Presets =
+    [
+        ["#3E63DD", "#8E4EC6", "#D6409F"],
+        ["#0090FF", "#12A594", "#46A758"],
+        ["#BBD8F2", "#C9C8F2", "#DCC6EE"],
+        ["#E7E3EE", "#D9D2F1", "#ECDCEF"],
+    ];
+
+    private readonly string _storePath;
+    private readonly ProjectSummary _project;
+    private readonly Slider _intensitySlider;
+    private readonly Slider _grainSlider;
+    private readonly TextBox _color1;
+    private readonly TextBox _color2;
+    private readonly TextBox _color3;
+    private readonly StackPanel _presetRow;
+
+    public ThemeEditorDialog(string storePath, ProjectSummary project)
+    {
+        _storePath = storePath;
+        _project = project;
+        Title = "Sidebar colors";
+        PrimaryButtonText = "Save";
+        CloseButtonText = "Cancel";
+        DefaultButton = ContentDialogButton.Primary;
+
+        _intensitySlider = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1 };
+        _intensitySlider.Value = project.ThemeIntensity;
+        _grainSlider = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1 };
+        _grainSlider.Value = project.ThemeGrain;
+
+        var colors = project.ThemeColors;
+        _color1 = new TextBox { PlaceholderText = "#RRGGBB", Header = "Color 1" };
+        _color2 = new TextBox { PlaceholderText = "#RRGGBB (optional)", Header = "Color 2" };
+        _color3 = new TextBox { PlaceholderText = "#RRGGBB (optional)", Header = "Color 3" };
+        DialogChrome.StyleField(_color1);
+        DialogChrome.StyleField(_color2);
+        DialogChrome.StyleField(_color3);
+        if (colors.Count > 0)
+        {
+            _color1.Text = colors[0];
+        }
+
+        if (colors.Count > 1)
+        {
+            _color2.Text = colors[1];
+        }
+
+        if (colors.Count > 2)
+        {
+            _color3.Text = colors[2];
+        }
+
+        _presetRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var preset in Presets)
+        {
+            var button = new Button
+            {
+                Content = "●",
+                FontSize = 18,
+                Tag = preset,
+                CornerRadius = new CornerRadius(8),
+            };
+            button.Click += (_, _) => ApplyPreset((string[])button.Tag!);
+            _presetRow.Children.Add(button);
+        }
+
+        var appearanceBox = WindowAppearance.BuildAppearanceCombo();
+        appearanceBox.SelectionChanged += (_, _) =>
+        {
+            var choice = WindowAppearance.SelectedAppearance(appearanceBox);
+            if (choice is null || WindowAppearance.EnvironmentOverrides)
+            {
+                return;
+            }
+
+            AppPreferences.AppAppearance = choice;
+            WindowAppearance.ApplyFromPreferences();
+            Preview();
+        };
+
+        void Preview()
+        {
+            var draft = BuildDraft();
+            var shell = App.MainWindowInstance as MainWindow;
+            shell?.PreviewProjectTheme(draft);
+            if (shell is null)
+            {
+                return;
+            }
+
+            var pageTheme = ObTheme.PageChromeTheme(draft, shell.WindowElementTheme);
+            RequestedTheme = pageTheme;
+            ShellDialogs.SetDialogTheme(pageTheme);
+            ShellDialogs.RefreshOpenDialog();
+            if (Content is DependencyObject contentRoot)
+            {
+                DialogChrome.ApplyThemeToTree(contentRoot, pageTheme);
+            }
+        }
+
+        _intensitySlider.ValueChanged += (_, _) => Preview();
+        _grainSlider.ValueChanged += (_, _) => Preview();
+        _color1.TextChanged += (_, _) => Preview();
+        _color2.TextChanged += (_, _) => Preview();
+        _color3.TextChanged += (_, _) => Preview();
+
+        var body = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                DialogChrome.Section("Window"),
+                DialogChrome.EnsureLabeled(appearanceBox),
+                DialogChrome.Section("Sidebar"),
+                DialogChrome.Hint("Tint the sidebar from these colors."),
+                DialogChrome.Section("Presets"),
+                _presetRow,
+                DialogChrome.EnsureLabeled(_color1),
+                DialogChrome.EnsureLabeled(_color2),
+                DialogChrome.EnsureLabeled(_color3),
+                LabeledSlider("Intensity", _intensitySlider),
+                LabeledSlider("Grain", _grainSlider),
+            },
+        };
+        Content = DialogChrome.Scroll(body, 520);
+
+        PrimaryButtonClick += async (_, args) =>
+        {
+            try
+            {
+                await SaveAsync();
+            }
+            catch (Exception error)
+            {
+                args.Cancel = true;
+                var alert = new ContentDialog
+                {
+                    Title = "Could not save theme",
+                    Content = error.Message,
+                    CloseButtonText = "OK",
+                    XamlRoot = XamlRoot,
+                };
+                await ShellDialogs.ShowAsync(alert);
+            }
+        };
+
+        Closed += (_, _) => (App.MainWindowInstance as MainWindow)?.ApplyProjectTheme(_project);
+        Opened += (_, _) => Preview();
+    }
+
+    private static UIElement LabeledSlider(string label, Slider slider) =>
+        new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                DialogChrome.Section(label),
+                slider,
+            },
+        };
+
+    private void ApplyPreset(string[] colors)
+    {
+        _color1.Text = colors[0];
+        _color2.Text = colors.Length > 1 ? colors[1] : string.Empty;
+        _color3.Text = colors.Length > 2 ? colors[2] : string.Empty;
+    }
+
+    private ProjectSummary BuildDraft()
+    {
+        return new ProjectSummary
+        {
+            Id = _project.Id,
+            Key = _project.Key,
+            Name = _project.Name,
+            Icon = _project.Icon,
+            Color = _project.Color,
+            ThemeIntensity = (long)_intensitySlider.Value,
+            ThemeGrain = (long)_grainSlider.Value,
+            ThemeMode = _project.ThemeMode,
+            ThemeColors = GatherColors(),
+        };
+    }
+
+    private List<string> GatherColors()
+    {
+        var list = new List<string>();
+        foreach (var box in new[] { _color1, _color2, _color3 })
+        {
+            var text = box.Text.Trim();
+            if (!string.IsNullOrEmpty(text))
+            {
+                list.Add(text.StartsWith('#') ? text : $"#{text}");
+            }
+        }
+
+        return list;
+    }
+
+    private async Task SaveAsync()
+    {
+        var request = new UpdateProjectThemeRequest
+        {
+            ProjectId = _project.Id,
+            ThemeColors = GatherColors(),
+            ThemeIntensity = (long)_intensitySlider.Value,
+            ThemeGrain = (long)_grainSlider.Value,
+        };
+        var projects = await Task.Run(() => StoreClient.UpdateProjectTheme(_storePath, request));
+        var saved = projects.FirstOrDefault(project => project.Id == _project.Id) ?? _project;
+        CopyTheme(saved, _project);
+        (App.MainWindowInstance as MainWindow)?.ApplyProjectTheme(saved);
+        await (App.MainWindowInstance as MainWindow)!.ReloadProjectsAsync();
+    }
+
+    private static void CopyTheme(ProjectSummary from, ProjectSummary to)
+    {
+        to.ThemeColors = from.ThemeColors;
+        to.ThemeIntensity = from.ThemeIntensity;
+        to.ThemeGrain = from.ThemeGrain;
+        to.ThemeMode = from.ThemeMode;
+    }
+}

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="OpenBoard_Win.LabelsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpenBoard_Win"
+    Background="Transparent">
+    <ScrollViewer Padding="28,24">
+        <StackPanel
+            HorizontalAlignment="Stretch"
+            MaxWidth="960"
+            Spacing="14">
+            <TextBlock Style="{StaticResource OpenBoardPageTitleStyle}" Text="Labels" />
+            <TextBlock
+                Foreground="{StaticResource OpenBoardMutedBrush}"
+                Text="Tap a label to filter the board. Rename or remove from the row actions."
+                TextWrapping="WrapWholeWords" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox
+                    x:Name="NewLabelBox"
+                    Width="200"
+                    PlaceholderText="New label"
+                    Style="{StaticResource OpenBoardFieldStyle}" />
+                <ComboBox
+                    x:Name="NewLabelColorBox"
+                    Width="120"
+                    Style="{StaticResource OpenBoardFieldComboStyle}" />
+                <Button Click="OnCreateLabelClick" Content="Add label" Style="{StaticResource ObAccentButtonStyle}" />
+            </StackPanel>
+            <TextBlock
+                x:Name="LabelsStatus"
+                Foreground="{StaticResource OpenBoardMutedBrush}"
+                TextWrapping="WrapWholeWords" />
+            <ItemsControl x:Name="LabelList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="local:LabelListRow">
+                        <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="OnLabelClick"
+                                Tag="{x:Bind Id}">
+                                <Border Style="{StaticResource OpenBoardStatCardStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <Ellipse
+                                            Width="9"
+                                            Height="9"
+                                            VerticalAlignment="Center"
+                                            Fill="{x:Bind Dot}" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="16"
+                                            FontWeight="SemiBold"
+                                            Foreground="{StaticResource OpenBoardPageTextBrush}"
+                                            Text="{x:Bind Name}" />
+                                    </StackPanel>
+                                </Border>
+                            </Button>
+                            <Button
+                                Grid.Column="1"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="OnRenameLabelClick"
+                                Content="Rename"
+                                Style="{StaticResource BoardToolbarButtonStyle}"
+                                Tag="{x:Bind}" />
+                            <Button
+                                Grid.Column="2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="OnDeleteLabelClick"
+                                Content="Delete"
+                                Style="{StaticResource BoardToolbarButtonStyle}"
+                                Tag="{x:Bind Id}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

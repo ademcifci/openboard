@@ -1,0 +1,274 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using OpenBoard.Core;
+using OpenBoard_Win.Design;
+
+namespace OpenBoard_Win;
+
+public sealed partial class ModulesPage : Page
+{
+    private ProjectNavigationArgs? _args;
+    private BoardSnapshot? _board;
+    private ProjectContext? _context;
+
+    public ModulesPage()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+    }
+
+    private bool _pageLoaded;
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        _args = e.Parameter as ProjectNavigationArgs;
+        if (_pageLoaded && _args is not null)
+        {
+            _ = ReloadOnNavigateAsync();
+        }
+    }
+
+    private async Task ReloadOnNavigateAsync()
+    {
+        try
+        {
+            await ReloadAsync();
+        }
+        catch (Exception error)
+        {
+            ModulesStatus.Text = error.Message;
+        }
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        _pageLoaded = true;
+        try
+        {
+            await ReloadAsync();
+        }
+        catch (Exception error)
+        {
+            ModuleList.ItemsSource = null;
+            ModulesStatus.Text = error.Message;
+        }
+    }
+
+    private async void OnCreateModuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        var name = NewModuleBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var context = await Task.Run(() =>
+                StoreClient.CreateModule(_args.StorePath, _args.Project.Id, name));
+            NewModuleBox.Text = string.Empty;
+            ModulesStatus.Text = string.Empty;
+            await ReloadAsync(context);
+        }
+        catch (Exception error)
+        {
+            ModulesStatus.Text = error.Message;
+        }
+    }
+
+    private async Task ReloadAsync(ProjectContext? context = null)
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        context ??= await Task.Run(() =>
+            StoreClient.LoadProjectContext(_args.StorePath, _args.Project.Id));
+        _context = context;
+        _board = await Task.Run(() =>
+            StoreClient.LoadBoard(_args.StorePath, _args.Project.Id));
+        var pins = await Task.Run(() => StoreClient.LoadPins(_args.StorePath, _args.Project.Id));
+        var pinnedModules = pins
+            .Where(pin => pin.Kind.Equals("module", StringComparison.OrdinalIgnoreCase))
+            .Select(pin => pin.ItemId)
+            .ToHashSet();
+        var rows = context.Modules
+            .OrderBy(module => module.Name)
+            .Select(module =>
+            {
+                var count = _board!.Tasks.Count(task => task.ModuleId == module.Id);
+                return new ModuleListRow(
+                    module.Id,
+                    module.Name,
+                    $"{count} task(s)",
+                    module.Description,
+                    pinnedModules.Contains(module.Id));
+            })
+            .ToList();
+        await UiThread.InvokeAsync(DispatcherQueue, () => ModuleList.ItemsSource = rows);
+    }
+
+    private async void OnModulePinClick(object sender, RoutedEventArgs e)
+    {
+        if (_args is null || sender is not Button { Tag: string id })
+        {
+            return;
+        }
+
+        try
+        {
+            var pins = await Task.Run(() => StoreClient.LoadPins(_args.StorePath, _args.Project.Id));
+            var pinned = pins.Any(pin =>
+                pin.Kind.Equals("module", StringComparison.OrdinalIgnoreCase) && pin.ItemId == id);
+            await Task.Run(() =>
+            {
+                if (pinned)
+                {
+                    StoreClient.UnpinItem(_args.StorePath, _args.Project.Id, "module", id);
+                }
+                else
+                {
+                    StoreClient.PinItem(_args.StorePath, _args.Project.Id, "module", id);
+                }
+            });
+            if (App.MainWindowInstance is MainWindow shell)
+            {
+                await shell.ReloadSidebarPinsAsync();
+            }
+
+            ModulesStatus.Text = string.Empty;
+            await ReloadAsync();
+        }
+        catch (Exception error)
+        {
+            ModulesStatus.Text = error.Message;
+        }
+    }
+
+    private async void OnEditModuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_args is null || sender is not Button { Tag: ModuleListRow row })
+        {
+            return;
+        }
+
+        var nameBox = new TextBox
+        {
+            Text = row.Name,
+            Header = "Name",
+            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
+        };
+        var descriptionBox = new TextBox
+        {
+            Text = row.Description,
+            Header = "Description",
+            AcceptsReturn = true,
+            MinHeight = 72,
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
+        };
+        var dialog = new ContentDialog
+        {
+            Title = "Edit module",
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    DialogChrome.EnsureLabeled(nameBox),
+                    DialogChrome.EnsureLabeled(descriptionBox),
+                },
+            },
+            PrimaryButtonText = "Save",
+            CloseButtonText = "Cancel",
+            XamlRoot = XamlRoot,
+        };
+        if (await ShellDialogs.ShowAsync(dialog) != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var name = nameBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var context = await Task.Run(() =>
+                StoreClient.UpdateModule(
+                    _args.StorePath,
+                    _args.Project.Id,
+                    row.Id,
+                    name,
+                    descriptionBox.Text.Trim()));
+            ModulesStatus.Text = string.Empty;
+            await ReloadAsync(context);
+        }
+        catch (Exception error)
+        {
+            ModulesStatus.Text = error.Message;
+        }
+    }
+
+    private async void OnDeleteModuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_args is null || sender is not Button { Tag: string id })
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = "Delete module",
+            Content = "Remove this module? Its tasks stay in the project without a module.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot,
+        };
+        if (await ShellDialogs.ShowAsync(dialog) != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        try
+        {
+            var context = await Task.Run(() =>
+                StoreClient.DeleteModule(_args.StorePath, _args.Project.Id, id));
+            if (App.MainWindowInstance is MainWindow shell)
+            {
+                await shell.ReloadSidebarPinsAsync();
+            }
+
+            ModulesStatus.Text = string.Empty;
+            await ReloadAsync(context);
+        }
+        catch (Exception error)
+        {
+            ModulesStatus.Text = error.Message;
+        }
+    }
+
+    private void OnModuleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id }
+            && App.MainWindowInstance is MainWindow shell)
+        {
+            shell.FocusBoardWithModule(id);
+        }
+    }
+}

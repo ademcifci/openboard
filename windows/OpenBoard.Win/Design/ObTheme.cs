@@ -1,0 +1,91 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using OpenBoard.Core;
+using Windows.UI;
+
+namespace OpenBoard_Win.Design;
+
+/// <summary>Unified Windows chrome: one shell tone per app light/dark; sidebar tints from project colors.</summary>
+public static class ObTheme
+{
+    public static bool IsDark(ElementTheme theme) =>
+        theme == ElementTheme.Dark || theme == ElementTheme.Default && IsSystemDark();
+
+    public static SolidColorBrush Brush(Color color) => new(color);
+
+    public static Color ShellDark => Color.FromArgb(255, 36, 35, 41);
+    public static Color ShellLight => Color.FromArgb(255, 246, 245, 250);
+
+    public static Color ShellBase(ElementTheme theme) =>
+        IsDark(theme) ? ShellDark : ShellLight;
+
+    public static Color PageColor(ElementTheme theme) => ShellBase(theme);
+
+    public static Color FrameBackdropColor(ElementTheme theme) => ShellBase(theme);
+
+    public static Color CardColor(ElementTheme theme) => ShellBase(theme);
+
+    public static Color PageText(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(255, 242, 242, 247) : Color.FromArgb(255, 29, 29, 31);
+
+    public static Color MutedText(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(218, 242, 242, 247) : Color.FromArgb(210, 54, 46, 78);
+
+    /// <summary>Kanban/list lanes sit slightly off the shell for depth without a second chrome tone.</summary>
+    public static Color LaneColor(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(20, 255, 255, 255) : Color.FromArgb(18, 60, 50, 90);
+
+    public static Color CardStroke(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(22, 17, 22, 51);
+
+    public static Color Divider(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(48, 127, 127, 140) : Color.FromArgb(38, 127, 127, 140);
+
+    public static Color FieldFill(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(255, 44, 43, 50) : Color.FromArgb(255, 255, 255, 255);
+
+    public static Color ComposerFill(ElementTheme theme) => FieldFill(theme);
+
+    public static Color DialogSurface(ElementTheme theme) => ShellBase(theme);
+
+    public static Color DialogFieldFill(ElementTheme theme) => FieldFill(theme);
+
+    public static Color SidebarTextPrimary(bool darkSidebar) =>
+        darkSidebar ? Color.FromArgb(255, 241, 238, 251) : Color.FromArgb(255, 42, 35, 64);
+
+    public static Color SidebarTextSecondary(bool darkSidebar) =>
+        darkSidebar ? Color.FromArgb(220, 241, 238, 251) : Color.FromArgb(215, 42, 35, 64);
+
+    public static Color SidebarGlassFill(bool darkSidebar, bool selected) =>
+        selected
+            ? (darkSidebar ? Color.FromArgb(36, 255, 255, 255) : Color.FromArgb(128, 255, 255, 255))
+            : (darkSidebar ? Color.FromArgb(18, 255, 255, 255) : Color.FromArgb(51, 255, 255, 255));
+
+    public static Color SidebarGlassStroke(bool darkSidebar) =>
+        darkSidebar ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(96, 255, 255, 255);
+
+    public static Color SidebarGlassFillHover(bool darkSidebar) =>
+        darkSidebar ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(96, 255, 255, 255);
+
+    public static Color SidebarGlassFillPressed(bool darkSidebar) =>
+        darkSidebar ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255);
+
+    public static Color ControlHover(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0);
+
+    public static Color ControlPressed(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0);
+
+    private static bool IsSystemDark() => WindowAppearance.SystemIsDark();
+
+    public static ElementTheme ResolveWindowTheme(ElementTheme windowTheme) =>
+        windowTheme == ElementTheme.Default
+            ? (IsSystemDark() ? ElementTheme.Dark : ElementTheme.Light)
+            : windowTheme;
+
+    public static ElementTheme PageChromeTheme(ProjectSummary? project, ElementTheme windowTheme) =>
+        IsDark(ResolveWindowTheme(windowTheme)) ? ElementTheme.Dark : ElementTheme.Light;
+
+    public static bool PageIsDark(ProjectSummary? project, ElementTheme windowTheme) =>
+        IsDark(PageChromeTheme(project, windowTheme));
+}

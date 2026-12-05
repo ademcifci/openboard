@@ -1,0 +1,16 @@
+using System.Text.Json.Serialization;
+
+namespace OpenBoard.Core;
+
+[JsonSerializable(typeof(ProjectSummary))]
+[JsonSerializable(typeof(List<ProjectSummary>))]
+[JsonSerializable(typeof(BoardSnapshot))]
+[JsonSerializable(typeof(SearchSnapshot))]
+[JsonSerializable(typeof(ImportSummary))]
+[JsonSerializable(typeof(ProjectContext))]
+[JsonSerializable(typeof(List<TaskChangeEntry>))]
+[JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(SaveTaskRequest))]
+[JsonSerializable(typeof(List<TaskSummary>))]
+[JsonSerializable(typeof(List<PinSummary>))]
+internal partial class StoreJsonContext : JsonSerializerContext;

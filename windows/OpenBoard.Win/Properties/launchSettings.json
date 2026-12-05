@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "OpenBoard.Win (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "OpenBoard.Win (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

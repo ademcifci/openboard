@@ -1,0 +1,175 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <CornerRadius x:Key="BoardCornerRadius">10</CornerRadius>
+    <CornerRadius x:Key="PageCornerRadius">14</CornerRadius>
+    <x:Double x:Key="BoardLaneWidth">300</x:Double>
+    <x:Double x:Key="ShellSidebarWidth">248</x:Double>
+    <x:Double x:Key="InspectorMinWidth">260</x:Double>
+    <Thickness x:Key="BoardCardPadding">12,10,12,10</Thickness>
+    <Thickness x:Key="ShellPagePadding">10,8,14,14</Thickness>
+    <Thickness x:Key="ObSpace4">4</Thickness>
+    <Thickness x:Key="ObSpace8">8</Thickness>
+    <Thickness x:Key="ObSpace12">12</Thickness>
+    <Thickness x:Key="ObSpace16">16</Thickness>
+    <CornerRadius x:Key="ObRadiusChip">4</CornerRadius>
+    <CornerRadius x:Key="ObRadiusControl">8</CornerRadius>
+    <CornerRadius x:Key="ObRadiusPanel">10</CornerRadius>
+    <x:Double x:Key="ObControlHeight">36</x:Double>
+    <x:Double x:Key="ObDialogMinWidth">520</x:Double>
+    <x:Double x:Key="ObDialogWideMinWidth">600</x:Double>
+    <SolidColorBrush x:Key="OpenBoardErrorBrush" Color="#C42B1C" />
+
+    <SolidColorBrush x:Key="LaneAccentBacklogBrush" Color="#6B7280" />
+    <SolidColorBrush x:Key="LaneAccentTodoBrush" Color="#3B82F6" />
+    <SolidColorBrush x:Key="LaneAccentDoingBrush" Color="#F59E0B" />
+    <SolidColorBrush x:Key="LaneAccentDoneBrush" Color="#22C55E" />
+
+    <SolidColorBrush x:Key="SidebarPrimaryBrush" Color="#2A2340" />
+    <SolidColorBrush x:Key="SidebarSecondaryBrush" Color="#992A2340" />
+    <SolidColorBrush x:Key="SidebarSelectionBrush" Color="#80FFFFFF" />
+    <SolidColorBrush x:Key="SidebarStrokeBrush" Color="#60FFFFFF" />
+    <SolidColorBrush x:Key="OpenBoardMutedBrush" Color="#99503C66" />
+    <SolidColorBrush x:Key="OpenBoardPageTextBrush" Color="#1D1D1F" />
+    <SolidColorBrush x:Key="OpenBoardDividerBrush" Color="#267F7F8C" />
+    <SolidColorBrush x:Key="OpenBoardComposerBrush" Color="#18603C5A" />
+    <SolidColorBrush x:Key="OpenBoardInspectorBrush" Color="#26FFFFFF" />
+
+    <Style x:Key="SidebarSectionHeaderStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource SidebarSecondaryBrush}" />
+        <Setter Property="CharacterSpacing" Value="120" />
+    </Style>
+
+    <Style x:Key="SidebarAccentButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="#33FFFFFF" />
+        <Setter Property="Foreground" Value="{StaticResource SidebarPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SidebarStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="10,8" />
+    </Style>
+
+    <Style x:Key="SidebarTextBoxStyle" TargetType="TextBox">
+        <Setter Property="Background" Value="#22FFFFFF" />
+        <Setter Property="BorderBrush" Value="{StaticResource SidebarStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Foreground" Value="{StaticResource SidebarPrimaryBrush}" />
+        <Setter Property="PlaceholderForeground" Value="{StaticResource SidebarSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="OpenBoardDisplayTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardPageTextBrush}" />
+    </Style>
+
+    <Style x:Key="OpenBoardPageTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="28" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardPageTextBrush}" />
+        <Setter Property="LineHeight" Value="36" />
+    </Style>
+
+    <Style x:Key="OpenBoardDisplaySubtitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardMutedBrush}" />
+        <Setter Property="TextWrapping" Value="WrapWholeWords" />
+        <Setter Property="MaxWidth" Value="520" />
+        <Setter Property="LineHeight" Value="22" />
+    </Style>
+
+    <Style x:Key="OpenBoardStatCardStyle" TargetType="Border">
+        <Setter Property="Padding" Value="16,14" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Background" Value="{StaticResource OpenBoardCardSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource OpenBoardCardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style x:Key="OpenBoardStatLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardMutedBrush}" />
+    </Style>
+
+    <Style x:Key="OpenBoardStatValueStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="28" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardPageTextBrush}" />
+    </Style>
+
+    <Style x:Key="OpenBoardSectionLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CharacterSpacing" Value="80" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardMutedBrush}" />
+    </Style>
+
+    <Style x:Key="InspectorTabStyle" TargetType="ToggleButton">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="34" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardMutedBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+    </Style>
+
+    <Style x:Key="OpenBoardFieldStyle" TargetType="TextBox">
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{StaticResource OpenBoardComposerBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource OpenBoardDividerBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardPageTextBrush}" />
+        <Setter Property="PlaceholderForeground" Value="{StaticResource OpenBoardMutedBrush}" />
+        <Setter Property="SelectionHighlightColor" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
+
+    <Style x:Key="OpenBoardFieldComboStyle" TargetType="ComboBox">
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{StaticResource OpenBoardComposerBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource OpenBoardDividerBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardPageTextBrush}" />
+    </Style>
+
+    <Style x:Key="ObAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource BoardToolbarButtonStyle}">
+        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="14,0" />
+    </Style>
+    <!-- Legacy alias; prefer ObAccentButtonStyle in new markup. -->
+    <Style x:Key="GlassCapsuleAccentStyle" TargetType="Button" BasedOn="{StaticResource ObAccentButtonStyle}" />
+
+    <Style x:Key="ObPanelStyle" TargetType="Border">
+        <Setter Property="Padding" Value="12" />
+        <Setter Property="CornerRadius" Value="{StaticResource ObRadiusPanel}" />
+        <Setter Property="Background" Value="{StaticResource OpenBoardComposerBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource OpenBoardDividerBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style TargetType="ComboBoxItem">
+        <Setter Property="Foreground" Value="{StaticResource OpenBoardPageTextBrush}" />
+    </Style>
+
+    <Style x:Key="OpenBoardScopeBannerStyle" TargetType="Border">
+        <Setter Property="Padding" Value="12,8" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Background" Value="{StaticResource OpenBoardComposerBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource OpenBoardDividerBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+</ResourceDictionary>

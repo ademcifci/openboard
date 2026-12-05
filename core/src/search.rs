@@ -10,12 +10,13 @@
 use std::collections::HashMap;
 
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::CoreError;
 use crate::model::{Module, Project, TaskItem, TaskStatus};
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, uniffi::Record)]
 pub struct SearchResults {
     pub projects: Vec<Project>,
     pub tasks: Vec<TaskItem>,

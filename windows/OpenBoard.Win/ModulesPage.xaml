@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="OpenBoard_Win.ModulesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:OpenBoard_Win"
+    Background="Transparent">
+    <ScrollViewer Padding="28,24">
+        <StackPanel
+            HorizontalAlignment="Stretch"
+            MaxWidth="960"
+            Spacing="14">
+            <TextBlock Style="{StaticResource OpenBoardPageTitleStyle}" Text="Modules" />
+            <TextBlock
+                Foreground="{StaticResource OpenBoardMutedBrush}"
+                Text="Groups of work in this project. Open a module on the board to focus its tasks."
+                TextWrapping="WrapWholeWords" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox
+                    x:Name="NewModuleBox"
+                    Width="240"
+                    PlaceholderText="New module"
+                    Style="{StaticResource OpenBoardFieldStyle}" />
+                <Button Click="OnCreateModuleClick" Content="Add module" Style="{StaticResource ObAccentButtonStyle}" />
+            </StackPanel>
+            <TextBlock
+                x:Name="ModulesStatus"
+                Foreground="{StaticResource OpenBoardMutedBrush}"
+                TextWrapping="WrapWholeWords" />
+            <ItemsControl x:Name="ModuleList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="local:ModuleListRow">
+                        <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto">
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="OnModuleClick"
+                                Tag="{x:Bind Id}">
+                                <Border Style="{StaticResource OpenBoardStatCardStyle}">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock
+                                            FontSize="16"
+                                            FontWeight="SemiBold"
+                                            Foreground="{StaticResource OpenBoardPageTextBrush}"
+                                            Text="{x:Bind Name}" />
+                                        <TextBlock
+                                            Style="{StaticResource OpenBoardStatLabelStyle}"
+                                            Text="{x:Bind Summary}"
+                                            TextWrapping="WrapWholeWords" />
+                                    </StackPanel>
+                                </Border>
+                            </Button>
+                            <Button
+                                Grid.Column="1"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="OnModulePinClick"
+                                Content="{x:Bind PinLabel}"
+                                Style="{StaticResource BoardToolbarButtonStyle}"
+                                Tag="{x:Bind Id}" />
+                            <Button
+                                Grid.Column="2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="OnEditModuleClick"
+                                Content="Edit"
+                                Style="{StaticResource BoardToolbarButtonStyle}"
+                                Tag="{x:Bind}" />
+                            <Button
+                                Grid.Column="3"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Click="OnDeleteModuleClick"
+                                Content="Delete"
+                                Style="{StaticResource BoardToolbarButtonStyle}"
+                                Tag="{x:Bind Id}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,18 @@
+# Template for winget-pkgs submission. Update Version and InstallerSha256 after running ..\..\package.ps1
+PackageIdentifier: OpenBoard.OpenBoard
+PackageVersion: 0.0.0-local
+PackageLocale: en-US
+Publisher: OpenBoard
+PackageName: OpenBoard
+License: MIT
+ShortDescription: Local project manager for one person (Kanban, SQLite, agent-friendly).
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: OpenBoard.Win.exe
+    InstallerUrl: https://github.com/OWNER/REPO/releases/download/v0.0.0/OpenBoard-0.0.0-win-x64.zip
+    InstallerSha256: REPLACE_AFTER_PACKAGE
+ManifestType: singleton
+ManifestVersion: 1.6.0

@@ -1,0 +1,112 @@
+using System.Text.Json.Serialization;
+
+namespace OpenBoard.Core;
+
+public sealed class ProjectSummary
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("key")]
+    public string Key { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("icon")]
+    public string Icon { get; set; } = string.Empty;
+
+    [JsonPropertyName("notes")]
+    public string Notes { get; set; } = string.Empty;
+
+    [JsonPropertyName("archived")]
+    public bool Archived { get; set; }
+
+    [JsonPropertyName("color")]
+    public string Color { get; set; } = "indigo";
+
+    [JsonPropertyName("theme_colors")]
+    public List<string> ThemeColors { get; set; } = [];
+
+    [JsonPropertyName("theme_intensity")]
+    public long ThemeIntensity { get; set; } = 50;
+
+    [JsonPropertyName("theme_grain")]
+    public long ThemeGrain { get; set; }
+
+    [JsonPropertyName("theme_mode")]
+    public string ThemeMode { get; set; } = "auto";
+
+    public string DisplayId => string.IsNullOrEmpty(Key) ? Name : Key;
+}
+
+public sealed class LaneSummary
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("sort_order")]
+    public long SortOrder { get; set; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "todo";
+}
+
+public sealed class TaskSummary
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("project_id")]
+    public string ProjectId { get; set; } = string.Empty;
+
+    [JsonPropertyName("lane_id")]
+    public string LaneId { get; set; } = string.Empty;
+
+    [JsonPropertyName("number")]
+    public long Number { get; set; }
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("notes")]
+    public string Notes { get; set; } = string.Empty;
+
+    [JsonPropertyName("sort_order")]
+    public long SortOrder { get; set; }
+
+    [JsonPropertyName("priority")]
+    public string Priority { get; set; } = "none";
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "task";
+
+    [JsonPropertyName("label_ids")]
+    public List<string> LabelIds { get; set; } = [];
+
+    [JsonPropertyName("module_id")]
+    public string? ModuleId { get; set; }
+
+    [JsonPropertyName("due_date")]
+    public string? DueDate { get; set; }
+
+    [JsonPropertyName("completed_at")]
+    public long? CompletedAt { get; set; }
+
+    public string Label(string projectKey) => $"{projectKey}-{Number}";
+}
+
+public sealed class BoardSnapshot
+{
+    [JsonPropertyName("lanes")]
+    public List<LaneSummary> Lanes { get; set; } = [];
+
+    [JsonPropertyName("tasks")]
+    public List<TaskSummary> Tasks { get; set; } = [];
+
+    [JsonPropertyName("data_version")]
+    public long DataVersion { get; set; }
+}

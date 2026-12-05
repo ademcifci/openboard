@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="OpenBoard_Win.BoardPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+    <Grid Padding="16,12,12,12" RowDefinitions="Auto,*">
+        <Border
+            x:Name="ScopeBanner"
+            Grid.Row="0"
+            Margin="0,0,0,10"
+            Style="{StaticResource OpenBoardScopeBannerStyle}"
+            Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock
+                    x:Name="ScopeBannerText"
+                    VerticalAlignment="Center"
+                    FontSize="13"
+                    Foreground="{StaticResource OpenBoardPageTextBrush}" />
+                <Button
+                    Click="OnClearScopeClick"
+                    Content="Clear filter"
+                    Style="{StaticResource BoardToolbarButtonStyle}" />
+            </StackPanel>
+        </Border>
+        <Grid Grid.Row="1">
+            <ScrollViewer
+                x:Name="BoardScroll"
+                HorizontalScrollBarVisibility="Auto"
+                SizeChanged="OnBoardScrollSizeChanged"
+                VerticalScrollBarVisibility="Auto"
+                ZoomMode="Disabled">
+                <Grid MinHeight="320">
+                    <StackPanel x:Name="LanesHost" Orientation="Horizontal" Spacing="12" />
+                    <StackPanel x:Name="ListHost" Spacing="6" Visibility="Collapsed" />
+                </Grid>
+            </ScrollViewer>
+            <StackPanel
+                x:Name="EmptyState"
+                HorizontalAlignment="Center"
+                MaxWidth="340"
+                Spacing="10"
+                VerticalAlignment="Center"
+                Visibility="Collapsed">
+                <TextBlock
+                    x:Name="EmptyStateTitle"
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource OpenBoardDisplayTitle}"
+                    Text="Nothing here yet" />
+                <TextBlock
+                    x:Name="EmptyStateMessage"
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource OpenBoardDisplaySubtitle}"
+                    Text="Add a work item or clear filters to see tasks on the board."
+                    TextAlignment="Center" />
+                <Button
+                    x:Name="EmptyStateAddButton"
+                    HorizontalAlignment="Center"
+                    Click="OnEmptyAddClick"
+                    Content="Add work item"
+                    Style="{StaticResource ObAccentButtonStyle}" />
+            </StackPanel>
+            <Canvas
+                x:Name="DragCanvas"
+                Background="{x:Null}"
+                IsHitTestVisible="False" />
+        </Grid>
+        <TextBlock
+            x:Name="BoardStatusText"
+            Margin="0,0,0,4"
+            VerticalAlignment="Bottom"
+            FontSize="12"
+            Foreground="{StaticResource OpenBoardMutedBrush}" />
+    </Grid>
+</Page>

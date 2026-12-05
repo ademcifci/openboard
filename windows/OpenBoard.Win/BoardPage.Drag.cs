@@ -1,0 +1,419 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using OpenBoard.Core;
+using OpenBoard_Win.Design;
+using Windows.UI;
+using Windows.Foundation;
+
+namespace OpenBoard_Win;
+
+public sealed partial class BoardPage
+{
+    private readonly Dictionary<string, StackPanel> _laneStacks = new();
+    private TaskSummary? _dragTask;
+    private Border? _dragGhost;
+    private Point _dragGrabOffset;
+    private Point _dragStartHostPoint;
+
+    private void StyleTaskCard(Border card, bool selected)
+    {
+        var fill = ObTheme.Brush(ObTheme.FieldFill(BoardChromeTheme));
+        var stroke = selected
+            ? (TryBrush("AccentFillColorDefaultBrush") ?? ObTheme.Brush(Color.FromArgb(255, 44, 71, 196)))
+            : ObTheme.Brush(ObTheme.CardStroke(BoardChromeTheme));
+        card.Background = fill;
+        card.BorderBrush = stroke;
+        card.BorderThickness = new Thickness(selected ? 2 : 1);
+        card.Translation = selected
+            ? new System.Numerics.Vector3(0, -1, 6)
+            : new System.Numerics.Vector3(0, 0, 2);
+    }
+
+    private void EnsureDragGhost(TaskSummary task, Border source)
+    {
+        _dragGhost ??= new Border
+        {
+            Width = source.ActualWidth,
+            Padding = new Thickness(14, 12, 14, 12),
+            Background = TryBrush("CardBackgroundFillColorDefaultBrush")
+                ?? new SolidColorBrush(Microsoft.UI.Colors.White),
+            BorderBrush = TryBrush("AccentFillColorDefaultBrush")
+                ?? new SolidColorBrush(Microsoft.UI.Colors.DodgerBlue),
+            BorderThickness = new Thickness(2),
+            Opacity = 0.96,
+            CornerRadius = new CornerRadius((int)BoardMetrics.CardCorner),
+            Child = new TextBlock
+            {
+                Text = task.Title,
+                TextWrapping = TextWrapping.WrapWholeWords,
+                MaxWidth = 260,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            },
+        };
+        CardChrome.ApplyCardDepth(_dragGhost, lifted: true);
+        if (!DragCanvas.Children.Contains(_dragGhost))
+        {
+            DragCanvas.Children.Add(_dragGhost);
+        }
+    }
+
+    private void OnTaskCardPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not Border { Tag: TaskSummary task } border)
+        {
+            return;
+        }
+
+        _dragTask = task;
+        if (Shell is not null)
+        {
+            Shell.Session.DragActive = true;
+        }
+        var inHost = e.GetCurrentPoint(BoardPointerHost).Position;
+        _dragStartHostPoint = inHost;
+        var inCard = e.GetCurrentPoint(border).Position;
+        _dragGrabOffset = new Point(inCard.X, inCard.Y);
+        border.CapturePointer(e.Pointer);
+        EnsureDragGhost(task, border);
+        PositionDragGhost(inHost);
+        border.Opacity = 0;
+        e.Handled = true;
+    }
+
+    private void OnTaskCardMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_dragTask is null || sender is not Border)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(BoardPointerHost).Position;
+        PositionDragGhost(point);
+        MaybeAutoScrollBoard(point);
+        e.Handled = true;
+    }
+
+    private async void OnTaskCardReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (_dragTask is null || _args is null || sender is not Border border)
+        {
+            return;
+        }
+
+        border.ReleasePointerCapture(e.Pointer);
+        var point = e.GetCurrentPoint(BoardPointerHost).Position;
+        var drop = ResolveDropTarget(point);
+        var task = _dragTask;
+        var taskId = task.Id;
+        var movedFar = Math.Abs(point.X - _dragStartHostPoint.X) + Math.Abs(point.Y - _dragStartHostPoint.Y) > 8;
+
+        if (drop is not null && movedFar)
+        {
+            border.Visibility = Visibility.Collapsed;
+            await GlideGhostAsync(drop.Value.Landing);
+            ClearDragVisuals();
+            try
+            {
+                BeginStoreMutation();
+                var snapshot = await Task.Run(() =>
+                    StoreClient.MoveTask(_args.StorePath, taskId, drop.Value.LaneId, drop.Value.Index));
+                await UiThread.InvokeAsync(DispatcherQueue, () =>
+                {
+                    ApplyBoard(snapshot, reselect: true);
+                    ShowBoardStatus("Moved.", error: false);
+                });
+            }
+            catch (Exception error)
+            {
+                border.Visibility = Visibility.Visible;
+                border.Opacity = 1;
+                ShowBoardStatus(error.Message, error: true);
+            }
+            finally
+            {
+                EndStoreMutation();
+            }
+        }
+        else
+        {
+            border.Visibility = Visibility.Visible;
+            border.Opacity = 1;
+            ClearDragVisuals();
+            if (!movedFar)
+            {
+                SelectTask(task);
+            }
+            else
+            {
+                ShowBoardStatus("Drop cancelled.", error: false);
+            }
+        }
+
+        if (Shell is not null)
+        {
+            Shell.Session.DragActive = false;
+        }
+
+        e.Handled = true;
+    }
+
+    private void MaybeAutoScrollBoard(Point hostPoint)
+    {
+        const double edge = 44;
+        const double step = 28;
+        var inScroll = BoardPointerHost.TransformToVisual(BoardScroll).TransformPoint(hostPoint);
+        var vertical = BoardScroll.VerticalOffset;
+        var horizontal = BoardScroll.HorizontalOffset;
+        if (inScroll.Y < edge)
+        {
+            BoardScroll.ChangeView(null, Math.Max(0, vertical - step), null, true);
+        }
+        else if (inScroll.Y > BoardScroll.ViewportHeight - edge)
+        {
+            BoardScroll.ChangeView(null, vertical + step, null, true);
+        }
+
+        if (inScroll.X < edge)
+        {
+            BoardScroll.ChangeView(Math.Max(0, horizontal - step), null, null, true);
+        }
+        else if (inScroll.X > BoardScroll.ViewportWidth - edge)
+        {
+            BoardScroll.ChangeView(horizontal + step, null, null, true);
+        }
+    }
+
+    private void PositionDragGhost(Point hostPoint)
+    {
+        if (_dragGhost is null)
+        {
+            return;
+        }
+
+        var topLeftInHost = new Point(hostPoint.X - _dragGrabOffset.X, hostPoint.Y - _dragGrabOffset.Y);
+        var onCanvas = BoardPointerHost.TransformToVisual(DragCanvas).TransformPoint(topLeftInHost);
+        Canvas.SetLeft(_dragGhost, onCanvas.X);
+        Canvas.SetTop(_dragGhost, onCanvas.Y);
+    }
+
+    private void ClearDragVisuals()
+    {
+        _dragTask = null;
+        if (Shell is not null)
+        {
+            Shell.Session.DragActive = false;
+        }
+
+        if (_dragGhost is not null)
+        {
+            DragCanvas.Children.Remove(_dragGhost);
+            _dragGhost = null;
+        }
+    }
+
+    private (string LaneId, uint Index, Point Landing)? ResolveDropTarget(Point point)
+    {
+        foreach (var (laneId, stack) in _laneStacks)
+        {
+            if (!HitTestLane(stack, point, out var index, out var landing, BoardPointerHost))
+            {
+                continue;
+            }
+
+            return (laneId, index, landing);
+        }
+
+        return null;
+    }
+
+    private async Task GlideGhostAsync(Point landing)
+    {
+        if (_dragGhost is null)
+        {
+            return;
+        }
+
+        var target = BoardPointerHost.TransformToVisual(DragCanvas).TransformPoint(landing);
+        var startX = Canvas.GetLeft(_dragGhost);
+        var startY = Canvas.GetTop(_dragGhost);
+        const int steps = 10;
+        for (var step = 1; step <= steps; step++)
+        {
+            var progress = step / (double)steps;
+            Canvas.SetLeft(_dragGhost, startX + (target.X - startX) * progress);
+            Canvas.SetTop(_dragGhost, startY + (target.Y - startY) * progress);
+            await Task.Delay(17);
+        }
+    }
+
+    private static bool HitTestLane(
+        StackPanel laneColumn,
+        Point hostPoint,
+        out uint index,
+        out Point landing,
+        FrameworkElement host)
+    {
+        index = 0;
+        landing = new Point();
+        var laneTopLeft = laneColumn.TransformToVisual(host).TransformPoint(new Point(0, 0));
+        var width = laneColumn.ActualWidth > 1 ? laneColumn.ActualWidth : 320;
+        var laneRect = new Rect(laneTopLeft.X, laneTopLeft.Y, width, laneColumn.ActualHeight);
+        if (!laneRect.Contains(hostPoint))
+        {
+            return false;
+        }
+
+        uint slot = 0;
+        double landingY = laneTopLeft.Y + 12;
+        foreach (var child in laneColumn.Children)
+        {
+            if (child is not Border card)
+            {
+                continue;
+            }
+
+            var cardTop = card.TransformToVisual(host).TransformPoint(new Point(0, 0));
+            var midY = cardTop.Y + card.ActualHeight / 2;
+            if (hostPoint.Y < midY)
+            {
+                index = slot;
+                landing = new Point(cardTop.X, cardTop.Y);
+                return true;
+            }
+
+            slot++;
+            landingY = cardTop.Y + card.ActualHeight + 8;
+        }
+
+        index = slot;
+        landing = new Point(laneTopLeft.X + 12, landingY);
+        return true;
+    }
+
+    private StackPanel BuildCardContent(TaskSummary task)
+    {
+        var titleBrush = TryBrush("OpenBoardPageTextBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.Black);
+        var mutedBrush = TryBrush("OpenBoardMutedBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        var laneStatus = _board?.Lanes.FirstOrDefault(l => l.Id == task.LaneId)?.Status ?? string.Empty;
+        var done = laneStatus.Equals("done", StringComparison.OrdinalIgnoreCase);
+        var panel = new StackPanel { Spacing = AppPreferences.CompactCardDensity ? 5 : 8 };
+
+        if (AppPreferences.ShowTaskIdOnCards)
+        {
+            var idRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            idRow.Children.Add(TaskChrome.KindIcon(task.Kind));
+            idRow.Children.Add(new TextBlock
+            {
+                Text = task.Label(_args!.Project.Key),
+                FontSize = 11,
+                FontFamily = new FontFamily("Cascadia Mono"),
+                Foreground = mutedBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            panel.Children.Add(idRow);
+        }
+        else
+        {
+            panel.Children.Add(TaskChrome.KindIcon(task.Kind));
+        }
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = task.Title,
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextWrapping = TextWrapping.WrapWholeWords,
+            Foreground = done ? mutedBrush : titleBrush,
+            Opacity = done ? 0.85 : 1,
+        });
+
+        var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var priority = AppPreferences.ShowPriorityOnCards ? TaskChrome.PriorityLabel(task.Priority) : string.Empty;
+        if (priority.Length > 0)
+        {
+            chips.Children.Add(TaskChrome.CreateTextChip(priority));
+        }
+
+        if (AppPreferences.ShowDueDateOnCards && !string.IsNullOrEmpty(task.DueDate))
+        {
+            chips.Children.Add(TaskChrome.CreateDueChip(task.DueDate, done));
+        }
+
+        if (AppPreferences.ShowModuleOnCards)
+        {
+            var moduleName = ModuleNameForTask(task);
+            if (!string.IsNullOrEmpty(moduleName))
+            {
+                chips.Children.Add(TaskChrome.CreateTextChip(moduleName));
+            }
+        }
+
+        var labelNames = AppPreferences.ShowLabelsOnCards ? LabelNamesForTask(task) : [];
+        foreach (var name in labelNames.Take(2))
+        {
+            chips.Children.Add(TaskChrome.CreateLabelChip(name));
+        }
+
+        if (labelNames.Count > 2)
+        {
+            chips.Children.Add(TaskChrome.CreateTextChip($"{labelNames.Count} labels"));
+        }
+
+        if (chips.Children.Count > 0)
+        {
+            panel.Children.Add(chips);
+        }
+
+        return panel;
+    }
+
+    private string? ModuleNameForTask(TaskSummary task)
+    {
+        if (_projectContext is null || string.IsNullOrEmpty(task.ModuleId))
+        {
+            return null;
+        }
+
+        return _projectContext.Modules.FirstOrDefault(module => module.Id == task.ModuleId)?.Name;
+    }
+
+    private List<string> LabelNamesForTask(TaskSummary task)
+    {
+        if (_projectContext is null || task.LabelIds.Count == 0)
+        {
+            return [];
+        }
+
+        return task.LabelIds
+            .Select(id => _projectContext.Labels.FirstOrDefault(label => label.Id == id)?.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Cast<string>()
+            .Take(3)
+            .ToList();
+    }
+
+    private Border CreateTaskCard(TaskSummary task)
+    {
+        var pad = AppPreferences.CompactCardDensity ? 10 : 14;
+        var border = new Border
+        {
+            Tag = task,
+            Padding = new Thickness(pad, pad - 2, pad, pad - 2),
+            Margin = new Thickness(0),
+            CornerRadius = new CornerRadius((int)BoardMetrics.CardCorner),
+            Child = BuildCardContent(task),
+        };
+        StyleTaskCard(border, task.Id == _highlightedTaskId);
+        border.PointerEntered += (_, _) =>
+            border.Translation = new System.Numerics.Vector3(0, -2, 8);
+        border.PointerExited += (_, _) =>
+            StyleTaskCard(border, task.Id == _highlightedTaskId);
+        WireTaskCardInteractions(border, task);
+        AttachTaskContextMenu(border, task);
+        return border;
+    }
+}

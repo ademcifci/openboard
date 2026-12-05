@@ -1,0 +1,274 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using OpenBoard.Core;
+using OpenBoard_Win.Design;
+
+namespace OpenBoard_Win;
+
+public sealed partial class ProjectPage : Page, IContentPage
+{
+    private ProjectNavigationArgs? _args;
+    private ProjectNavigationArgs? _pendingTabArgs;
+
+    public ProjectPage()
+    {
+        InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            HookBoardDisplay();
+            TryFlushPendingTab();
+        };
+        Unloaded += (_, _) => UnhookBoardDisplay();
+    }
+
+    private void HookBoardDisplay()
+    {
+        UnhookBoardDisplay();
+        if (App.MainWindowInstance is MainWindow shell)
+        {
+            shell.Session.BoardDisplayChanged += OnBoardDisplayChanged;
+        }
+
+        AppPreferences.BoardDisplayChanged += OnBoardDisplayChanged;
+    }
+
+    private void UnhookBoardDisplay()
+    {
+        if (App.MainWindowInstance is MainWindow shell)
+        {
+            shell.Session.BoardDisplayChanged -= OnBoardDisplayChanged;
+        }
+
+        AppPreferences.BoardDisplayChanged -= OnBoardDisplayChanged;
+    }
+
+    private void OnBoardDisplayChanged() =>
+        BuildTabActionsWhenBoard(_args?.Tab);
+
+    private void BuildTabActionsWhenBoard(ProjectPageTab? tab)
+    {
+        if (tab == ProjectPageTab.Board)
+        {
+            BuildTabActions(ProjectPageTab.Board);
+        }
+    }
+
+    public void SyncChromeFromShell(ElementTheme windowTheme)
+    {
+        if (_args is null)
+        {
+            return;
+        }
+
+        var pageTheme = ObTheme.PageChromeTheme(_args.Project, windowTheme);
+        RequestedTheme = pageTheme;
+        ObChrome.ApplyPageResources(pageTheme);
+        if (ProjectContent.Content is IContentPage contentPage)
+        {
+            contentPage.SyncChromeFromShell(windowTheme);
+        }
+        else if (ProjectContent.Content is Page page)
+        {
+            page.RequestedTheme = pageTheme;
+        }
+    }
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        _args = e.Parameter as ProjectNavigationArgs;
+        if (_args is null)
+        {
+            return;
+        }
+
+        if (App.MainWindowInstance is MainWindow shell)
+        {
+            shell.Session.SetProject(_args);
+        }
+
+        var windowTheme = (App.MainWindowInstance as MainWindow)?.WindowElementTheme ?? ActualTheme;
+        RequestedTheme = ObTheme.PageChromeTheme(_args.Project, windowTheme);
+        ObChrome.ApplyPageResources(RequestedTheme);
+        _pendingTabArgs = _args;
+        TryFlushPendingTab();
+    }
+
+    private void TryFlushPendingTab()
+    {
+        if (_pendingTabArgs is null || !IsLoaded)
+        {
+            return;
+        }
+
+        var args = _pendingTabArgs;
+        _pendingTabArgs = null;
+        NavigateTab(args);
+    }
+
+    private void BuildTabActions(ProjectPageTab tab)
+    {
+        TabActionsHost.Children.Clear();
+        if (tab != ProjectPageTab.Board)
+        {
+            return;
+        }
+
+        var session = (App.MainWindowInstance as MainWindow)?.Session;
+        var layout = ToolbarMenuButton(
+            session?.BoardListView == true ? "\uE8FD" : "\uECA5",
+            session?.BoardListView == true ? "List" : "Kanban");
+        var layoutMenu = new MenuFlyout();
+        layoutMenu.Items.Add(MenuItem("Kanban", "\uECA5", () =>
+        {
+            session?.SetBoardDisplay(false, session.BoardFilter);
+            BuildTabActions(ProjectPageTab.Board);
+        }));
+        layoutMenu.Items.Add(MenuItem("List", "\uE8FD", () =>
+        {
+            session?.SetBoardDisplay(true, session.BoardFilter);
+            BuildTabActions(ProjectPageTab.Board);
+        }));
+        layout.Flyout = layoutMenu;
+
+        var filter = CircleToolbarButton("\uE71C", "Filter tasks");
+        if (session is not null && session.BoardFilter != "all"
+            && Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var accent))
+        {
+            filter.BorderBrush = accent as Brush;
+        }
+        var filterMenu = new MenuFlyout();
+        foreach (var (title, value) in new[]
+        {
+            ("All work items", "all"),
+            ("Hide done", "hide-done"),
+            ("High priority", "high"),
+            ("Due soon", "due"),
+        })
+        {
+            var filterValue = value;
+            var item = MenuItem(
+                title,
+                session?.BoardFilter == value ? "\uE73E" : null,
+                () => session?.SetBoardDisplay(session.BoardListView, filterValue));
+            filterMenu.Items.Add(item);
+        }
+        filter.Flyout = filterMenu;
+
+        var display = new Button
+        {
+            Width = 36,
+            Height = 36,
+            Padding = new Thickness(0),
+            Content = new FontIcon { Glyph = "\uE9E9", FontSize = 14 },
+            Style = (Style)Application.Current.Resources["BoardCircleButtonStyle"],
+        };
+        ToolTipService.SetToolTip(display, "Display options");
+        if (AppPreferences.BoardDisplayIsCustom()
+            && Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var displayAccent))
+        {
+            display.BorderBrush = displayAccent as Brush;
+        }
+
+        display.Click += (_, _) => BoardDisplayMenu.Create().ShowAt(display);
+
+        var add = new Button
+        {
+            Content = "Add work item",
+            Style = (Style)Application.Current.Resources["ObAccentButtonStyle"],
+        };
+        add.Click += (_, _) => App.RequestNewTask();
+
+        TabActionsHost.Children.Add(layout);
+        TabActionsHost.Children.Add(display);
+        TabActionsHost.Children.Insert(1, filter);
+        TabActionsHost.Children.Add(add);
+    }
+
+    private static Button ToolbarMenuButton(string glyph, string title) =>
+        new()
+        {
+            Height = 36,
+            Padding = new Thickness(13, 0, 13, 0),
+            Style = (Style)Application.Current.Resources["BoardToolbarButtonStyle"],
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 7,
+                Children =
+                {
+                    new FontIcon { Glyph = glyph, FontSize = 13 },
+                    new TextBlock
+                    {
+                        Text = title,
+                        FontSize = 13,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            },
+        };
+
+    private static Button CircleToolbarButton(string glyph, string tooltip)
+    {
+        var button = new Button
+        {
+            Width = 36,
+            Height = 36,
+            Padding = new Thickness(0),
+            Content = new FontIcon { Glyph = glyph, FontSize = 14 },
+            Style = (Style)Application.Current.Resources["BoardCircleButtonStyle"],
+        };
+        ToolTipService.SetToolTip(button, tooltip);
+        return button;
+    }
+
+    private static MenuFlyoutItem MenuItem(string title, string? glyph, Action action)
+    {
+        var item = new MenuFlyoutItem { Text = title };
+        if (!string.IsNullOrEmpty(glyph))
+        {
+            item.Icon = new FontIcon { Glyph = glyph };
+        }
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    internal bool TryGetBoardPage(out BoardPage? page)
+    {
+        page = ProjectContent.Content as BoardPage;
+        return page is not null;
+    }
+
+    internal void NavigateTab(ProjectNavigationArgs args)
+    {
+        _args = args;
+        TabNameText.Text = TabTitle(args.Tab);
+        ProjectIconText.Text = ProjectGlyph.Text(args.Project.Icon);
+        ProjectNameText.Text = args.Project.Name;
+        BuildTabActions(args.Tab);
+        if (App.MainWindowInstance is MainWindow shell)
+        {
+            shell.NotifyProjectChanged(args.Project, args.Tab);
+        }
+
+        var page = args.Tab switch
+        {
+            ProjectPageTab.Overview => typeof(OverviewPage),
+            ProjectPageTab.Modules => typeof(ModulesPage),
+            ProjectPageTab.Labels => typeof(LabelsPage),
+            _ => typeof(BoardPage),
+        };
+        ProjectContent.Navigate(page, args);
+    }
+
+    private static string TabTitle(ProjectPageTab tab) => tab switch
+    {
+        ProjectPageTab.Overview => "Overview",
+        ProjectPageTab.Board => "Board",
+        ProjectPageTab.Modules => "Modules",
+        ProjectPageTab.Labels => "Labels",
+        _ => "Board",
+    };
+}
