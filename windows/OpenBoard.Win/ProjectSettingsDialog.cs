@@ -29,15 +29,13 @@ public sealed class ProjectSettingsDialog : ContentDialog
     DialogChrome.StyleField(_keyBox);
     DialogChrome.StyleField(_iconBox);
     var pickIcon = new Button { Content = "Pick icon…", HorizontalAlignment = HorizontalAlignment.Left };
-    pickIcon.Click += async (_, _) =>
+    var iconFlyout = new Flyout();
+    iconFlyout.Content = IconPickerDialog.CreatePickerContent(icon =>
     {
-      var picker = new IconPickerDialog { XamlRoot = XamlRoot };
-      await ShellDialogs.ShowAsync(picker);
-      if (picker.PickedIcon is not null)
-      {
-        _iconBox.Text = picker.PickedIcon;
-      }
-    };
+      _iconBox.Text = icon;
+      iconFlyout.Hide();
+    });
+    pickIcon.Flyout = iconFlyout;
     _notesBox = new TextBox
     {
       Header = "Description",
@@ -48,6 +46,7 @@ public sealed class ProjectSettingsDialog : ContentDialog
     };
     DialogChrome.StyleField(_notesBox);
     pickIcon.Style = (Style)Application.Current.Resources["BoardToolbarButtonStyle"];
+    var saveError = new InfoBar { Severity = InfoBarSeverity.Error, IsOpen = false, IsClosable = true };
 
     var body = new StackPanel
     {
@@ -59,6 +58,7 @@ public sealed class ProjectSettingsDialog : ContentDialog
         DialogChrome.EnsureLabeled(_iconBox),
         pickIcon,
         DialogChrome.EnsureLabeled(_notesBox),
+        saveError,
         DialogChrome.Hint("Tasks show as KEY-12. Use Theme… in the sidebar for colors and grain."),
       },
     };
@@ -67,6 +67,7 @@ public sealed class ProjectSettingsDialog : ContentDialog
 
     PrimaryButtonClick += async (_, args) =>
     {
+      var deferral = args.GetDeferral();
       try
       {
         var request = new UpdateProjectThemeRequest
@@ -84,9 +85,16 @@ public sealed class ProjectSettingsDialog : ContentDialog
           args.Cancel = true;
         }
       }
-      catch
+      catch (Exception error)
       {
         args.Cancel = true;
+        saveError.Title = "Could not save project";
+        saveError.Message = error.Message;
+        saveError.IsOpen = true;
+      }
+      finally
+      {
+        deferral.Complete();
       }
     };
   }

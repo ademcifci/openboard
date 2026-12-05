@@ -19,10 +19,14 @@ public sealed partial class MainWindow : Window
     private readonly List<KeyboardAccelerator> _projectJumpAccelerators = [];
     private bool _shellStarted;
     private bool _sidebarVisible = true;
+    private double _inspectorPreferredWidth;
+    private bool _compactLayout;
+    private bool _sidebarAutoCollapsed;
     private bool _spaceComposerOpen;
     private int _sidebarBuildSerial;
     private Microsoft.UI.Xaml.DispatcherTimer? _storePollTimer;
     private bool _storePollBusy;
+    private AppPreferences.WindowPlacement? _normalWindowPlacement;
 
     public AppSession Session { get; } = new();
 
@@ -94,6 +98,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SidebarColumn.Width = new GridLength(AppPreferences.SidebarWidth);
+        _inspectorPreferredWidth = AppPreferences.InspectorWidth;
         App.MainWindowInstance = this;
 
         ExtendsContentIntoTitleBar = true;
@@ -101,6 +107,31 @@ public sealed partial class MainWindow : Window
 
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 840));
+        if (!NavigationSelfTestEnabled && AppPreferences.SavedWindowPlacement is { } saved
+            && saved.Width >= 480 && saved.Height >= 360)
+        {
+            var desired = new Windows.Graphics.RectInt32(saved.X, saved.Y, saved.Width, saved.Height);
+            var display = Microsoft.UI.Windowing.DisplayArea.GetFromRect(desired, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
+            if (display is not null)
+            {
+                var area = display.WorkArea;
+                var width = Math.Min(saved.Width, area.Width);
+                var height = Math.Min(saved.Height, area.Height);
+                var x = Math.Clamp(saved.X, area.X, area.X + area.Width - width);
+                var y = Math.Clamp(saved.Y, area.Y, area.Y + area.Height - height);
+                AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
+                _normalWindowPlacement = new(x, y, width, height, saved.Maximized);
+                if (saved.Maximized && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
+                    presenter.Maximize();
+            }
+        }
+        if (NavigationSelfTestEnabled
+            && int.TryParse(Environment.GetEnvironmentVariable("OPENBOARD_NAV_SELFTEST_WIDTH"), out var testWidth))
+        {
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Clamp(testWidth, 480, 2000), 840));
+        }
+        AppWindow.Changed += (_, _) => TrackWindowPlacement();
+        TrackWindowPlacement();
 
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = VirtualKeyModifiers.Control };
         search.Invoked += (_, _) => { _ = ShowPaletteAsync(); return; };
@@ -110,7 +141,7 @@ public sealed partial class MainWindow : Window
         newTask.Invoked += (_, _) => { App.RequestNewTask(); return; };
         RootGrid.KeyboardAccelerators.Add(newTask);
 
-        var projectList = new KeyboardAccelerator { Key = VirtualKey.P, Modifiers = VirtualKeyModifiers.Control };
+        var projectList = new KeyboardAccelerator { Key = VirtualKey.P, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift };
         projectList.Invoked += (_, _) => { _ = ShowProjectPickerAsync(); return; };
         RootGrid.KeyboardAccelerators.Add(projectList);
 
@@ -150,7 +181,15 @@ public sealed partial class MainWindow : Window
         AddTabAccelerator(VirtualKey.Number3, ProjectPageTab.Modules);
         AddTabAccelerator(VirtualKey.Number4, ProjectPageTab.Labels);
 
-        var hideSidebar = new KeyboardAccelerator { Key = VirtualKey.S, Modifiers = VirtualKeyModifiers.Control };
+        var saveTask = new KeyboardAccelerator { Key = VirtualKey.S, Modifiers = VirtualKeyModifiers.Control };
+        saveTask.Invoked += (_, _) =>
+        {
+            if (!ShellDialogs.IsDialogOpen && TaskPanelFrame.Content is TaskPanelPage panel)
+                _ = panel.SavePendingAsync();
+        };
+        RootGrid.KeyboardAccelerators.Add(saveTask);
+
+        var hideSidebar = new KeyboardAccelerator { Key = (VirtualKey)0xDC, Modifiers = VirtualKeyModifiers.Control };
         hideSidebar.Invoked += (_, _) =>
         {
             ToggleSidebar();
@@ -211,14 +250,14 @@ public sealed partial class MainWindow : Window
         AddShellAccelerator(VirtualKey.Right, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => CycleProject(1));
         AddShellAccelerator(VirtualKey.I, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = OpenChangeIconAsync());
         AddShellAccelerator(VirtualKey.R, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = BeginRenameProjectAsync());
-        AddShellAccelerator((VirtualKey)0xDD, VirtualKeyModifiers.None, () =>
+        AddShellAccelerator((VirtualKey)0xDD, VirtualKeyModifiers.Control, () =>
         {
             if (Session.SelectedTask is not null)
             {
                 _ = NudgeSelectedTaskLaneAsync(1);
             }
         });
-        AddShellAccelerator((VirtualKey)0xDB, VirtualKeyModifiers.None, () =>
+        AddShellAccelerator((VirtualKey)0xDB, VirtualKeyModifiers.Control, () =>
         {
             if (Session.SelectedTask is not null)
             {
@@ -227,6 +266,7 @@ public sealed partial class MainWindow : Window
         });
 
         Session.Changed += OnSessionChanged;
+        UpdateMenuAvailability();
         RootGrid.ActualThemeChanged += (_, _) =>
         {
             ApplyProjectTheme(_activeProject);
@@ -234,22 +274,45 @@ public sealed partial class MainWindow : Window
             RefreshSidebarProjects();
             RefreshNavigationChrome();
         };
-        RootGrid.SizeChanged += (_, _) => UpdateTaskPanelWidth();
+        RootGrid.SizeChanged += (_, _) =>
+        {
+            UpdateResponsiveSidebar();
+            UpdateTaskPanelWidth();
+        };
         RootGrid.Loaded += async (_, _) => await StartShellAsync();
 
         _storePollTimer = new Microsoft.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _storePollTimer.Tick += OnStorePollTick;
         Closed += (_, _) =>
         {
+            if (!NavigationSelfTestEnabled && _normalWindowPlacement is { } placement)
+                AppPreferences.SavedWindowPlacement = placement;
             App.SearchRequested -= OnSearchRequested;
             App.NewTaskRequested -= OnGlobalNewTaskRequested;
         };
+    }
+
+    private void TrackWindowPlacement()
+    {
+        if (AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter presenter) return;
+        if (presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized)
+        {
+            if (_normalWindowPlacement is { } previous) _normalWindowPlacement = previous with { Maximized = true };
+        }
+        else if (presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Restored)
+        {
+            var position = AppWindow.Position;
+            var size = AppWindow.Size;
+            if (size.Width >= 480 && size.Height >= 360)
+                _normalWindowPlacement = new(position.X, position.Y, size.Width, size.Height, false);
+        }
     }
 
     private string? _inspectorReturnTaskId;
 
     private void OnSessionChanged()
     {
+        UpdateMenuAvailability();
         var open = Session.SelectedTask is not null && Session.Project is not null;
         if (open)
         {
@@ -293,6 +356,14 @@ public sealed partial class MainWindow : Window
         TaskPanelFrame.Navigate(typeof(TaskPanelPage));
     }
 
+    private void UpdateMenuAvailability()
+    {
+        foreach (var item in ProjectMenuBarItem.Items.OfType<MenuFlyoutItem>())
+            item.IsEnabled = ReferenceEquals(item, ManageProjectsMenuItem) || _activeProject is not null;
+        foreach (var item in TaskMenuBarItem.Items.OfType<MenuFlyoutItem>())
+            item.IsEnabled = Session.Project is not null && Session.SelectedTask is not null;
+    }
+
     public void FocusNewProjectComposer()
     {
         if (!_sidebarVisible)
@@ -325,15 +396,37 @@ public sealed partial class MainWindow : Window
         SpacesComposerRow.Visibility = Visibility.Collapsed;
     }
 
-    private void ToggleSidebar()
+    private void UpdateResponsiveSidebar()
     {
+        if (RootGrid.ActualWidth <= 0) return;
+        var compact = RootGrid.ActualWidth < 700;
+        if (compact == _compactLayout) return;
+        _compactLayout = compact;
+        if (compact && _sidebarVisible)
+        {
+            ToggleSidebar(automatic: true);
+            _sidebarAutoCollapsed = true;
+        }
+        else if (!compact && _sidebarAutoCollapsed)
+        {
+            if (!_sidebarVisible) ToggleSidebar(automatic: true);
+            _sidebarAutoCollapsed = false;
+        }
+    }
+
+    private void ToggleSidebar(bool automatic = false)
+    {
+        if (!automatic) _sidebarAutoCollapsed = false;
         _sidebarVisible = !_sidebarVisible;
+        MenuToggleSidebarItem.Text = _sidebarVisible ? "Hide sidebar" : "Show sidebar";
+        ShowSidebarButton.Visibility = _sidebarVisible ? Visibility.Collapsed : Visibility.Visible;
         if (_sidebarVisible)
         {
-            SidebarColumn.Width = new GridLength((double)Application.Current.Resources["ShellSidebarWidth"]);
+            SidebarColumn.Width = new GridLength(AppPreferences.SidebarWidth);
             SidebarColumn.MinWidth = 0;
             SidebarHost.Visibility = Visibility.Visible;
             SidebarEdge.Visibility = Visibility.Visible;
+            SidebarResizeHandle.Visibility = Visibility.Visible;
         }
         else
         {
@@ -341,13 +434,56 @@ public sealed partial class MainWindow : Window
             SidebarColumn.MinWidth = 0;
             SidebarHost.Visibility = Visibility.Collapsed;
             SidebarEdge.Visibility = Visibility.Collapsed;
+            SidebarResizeHandle.Visibility = Visibility.Collapsed;
         }
 
         UpdateTaskPanelWidth();
     }
 
+    private void OnSidebarResize(object sender, DragDeltaEventArgs e)
+    {
+        SidebarColumn.Width = new GridLength(Math.Clamp(SidebarColumn.Width.Value + e.HorizontalChange, 210, 320));
+        UpdateTaskPanelWidth();
+    }
+
+    private void OnSidebarResizeCompleted(object sender, DragCompletedEventArgs e) =>
+        AppPreferences.SidebarWidth = SidebarColumn.Width.Value;
+
+    private void OnSidebarResizeKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var change = e.Key == VirtualKey.Left ? -10 : e.Key == VirtualKey.Right ? 10 : 0;
+        if (change == 0) return;
+        SidebarColumn.Width = new GridLength(Math.Clamp(SidebarColumn.Width.Value + change, 210, 320));
+        AppPreferences.SidebarWidth = SidebarColumn.Width.Value;
+        UpdateTaskPanelWidth();
+        e.Handled = true;
+    }
+
     private void OnInspectorScrimTapped(object sender, TappedRoutedEventArgs e) =>
         Session.SelectTask(null);
+
+    private void OnInspectorResizeStarted(object sender, DragStartedEventArgs e) =>
+        _inspectorPreferredWidth = Math.Clamp(TaskPanelHost.ActualWidth, 280, 720);
+
+    private void OnInspectorResize(object sender, DragDeltaEventArgs e)
+    {
+        _inspectorPreferredWidth = Math.Clamp(_inspectorPreferredWidth - e.HorizontalChange, 280, 720);
+        UpdateTaskPanelWidth();
+    }
+
+    private void OnInspectorResizeCompleted(object sender, DragCompletedEventArgs e) =>
+        AppPreferences.InspectorWidth = _inspectorPreferredWidth;
+
+    private void OnInspectorResizeKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var change = e.Key == VirtualKey.Left ? 10 : e.Key == VirtualKey.Right ? -10 : 0;
+        if (change == 0) return;
+        _inspectorPreferredWidth = Math.Clamp(TaskPanelHost.ActualWidth, 280, 720);
+        _inspectorPreferredWidth = Math.Clamp(_inspectorPreferredWidth + change, 280, 720);
+        AppPreferences.InspectorWidth = _inspectorPreferredWidth;
+        UpdateTaskPanelWidth();
+        e.Handled = true;
+    }
 
     private void RestoreDockedInspectorLayout()
     {
@@ -371,10 +507,11 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var sidebar = _sidebarVisible ? 248.0 : 0.0;
+        var sidebar = _sidebarVisible ? SidebarColumn.ActualWidth : 0.0;
         var content = Math.Max(360, total - sidebar);
-        var panel = Math.Clamp(content * 0.3, 280, 380);
-        var overlay = content < 720 || content - panel < 420;
+        var overlay = content < 720;
+        var maximum = Math.Max(280, Math.Min(720, content - (overlay ? 24 : 420)));
+        var panel = Math.Clamp(_inspectorPreferredWidth, 280, maximum);
         if (overlay)
         {
             TaskPanelColumn.Width = new GridLength(0);
@@ -384,7 +521,7 @@ public sealed partial class MainWindow : Window
             Grid.SetColumn(TaskPanelHost, 1);
             Grid.SetColumnSpan(TaskPanelHost, 1);
             TaskPanelHost.HorizontalAlignment = HorizontalAlignment.Right;
-            TaskPanelHost.Width = Math.Clamp(Math.Min(380, content - 24), 280, 380);
+            TaskPanelHost.Width = panel;
             TaskPanelHost.Margin = new Thickness(0, 6, 16, 12);
             TaskPanelCard.Margin = new Thickness(0, 0, 0, 0);
             return;
@@ -504,6 +641,14 @@ public sealed partial class MainWindow : Window
             SyncPageFrameMenuLabel();
             SetSpacesChromeVisible(home: true);
             await ReloadProjectsAsync();
+            try
+            {
+                await Task.Run(() => Backups.CreateIfDue(_storePath));
+            }
+            catch (Exception backupError)
+            {
+                ShowShellError("Automatic backup failed", backupError.Message);
+            }
             RebuildGoToProjectMenu();
             RebuildSidebarNav();
             if (NavigationSelfTestEnabled)
@@ -527,6 +672,7 @@ public sealed partial class MainWindow : Window
             }
 
             RootFrame.Navigate(typeof(MainPage));
+            ShowShellError("OpenBoard could not load the store", error.Message);
         }
     }
 
@@ -582,6 +728,7 @@ public sealed partial class MainWindow : Window
                 SpaceDotsHost.Children.Clear();
                 RebuildGoToProjectMenu();
             });
+            ShowShellError("Could not reload projects", "The store could not be read. Your current data was left unchanged.");
         }
     }
 
@@ -677,6 +824,7 @@ public sealed partial class MainWindow : Window
 
     public void ShowHome()
     {
+        if (!CanLeaveDirtyInspector()) return;
         _activeProject = null;
         _activeTab = ProjectPageTab.Board;
         Session.SetProject(null);
@@ -702,6 +850,7 @@ public sealed partial class MainWindow : Window
         string? selectedTaskId = null,
         ProjectPageTab tab = ProjectPageTab.Board)
     {
+        if (_activeProject?.Id != project.Id && !CanLeaveDirtyInspector()) return;
         if (_activeProject?.Id == project.Id
             && _activeTab == tab
             && RootFrame.CurrentSourcePageType == typeof(ProjectPage))
@@ -956,7 +1105,7 @@ public sealed partial class MainWindow : Window
             AddSidebarPinsSection(pins, board, context);
         }
 
-        if (context is not null)
+        if (context is not null && AppPreferences.ShowSidebarModulesAndLabels)
         {
             var modules = context.Modules.OrderBy(module => module.Name).Take(12).ToList();
             if (modules.Count > 0)
@@ -989,7 +1138,8 @@ public sealed partial class MainWindow : Window
                     },
                     labels.Select(label => (label.Name, label.Id)),
                     id => FocusBoardWithLabel(id),
-                    Session.LabelFilterId);
+                    Session.LabelFilterId,
+                    Session.LabelFilterIds);
             }
         }
 
@@ -999,6 +1149,8 @@ public sealed partial class MainWindow : Window
             AddSidebarUtilityButton("Settings…", async () => await OpenProjectSettingsAsync());
         }
     }
+
+    internal void RefreshSidebarSettings() => RebuildSidebarNav();
 
     private void OpenPinnedItem(PinSummary pin)
     {
@@ -1071,7 +1223,8 @@ public sealed partial class MainWindow : Window
         Action toggle,
         IEnumerable<(string Label, string Id)> items,
         Action<string> activate,
-        string? activeId)
+        string? activeId,
+        IReadOnlySet<string>? activeIds = null)
     {
         SidebarNavList.Children.Add(BuildSidebarFoldHeader(title, count, expanded, toggle));
         if (!expanded)
@@ -1082,7 +1235,8 @@ public sealed partial class MainWindow : Window
         foreach (var (label, id) in items)
         {
             var display = label.Length > 26 ? label[..26] + "…" : label;
-            var selected = !string.IsNullOrEmpty(activeId) && activeId == id;
+            var selected = activeIds?.Contains(id) == true
+                || (!string.IsNullOrEmpty(activeId) && activeId == id);
             var row = new Button
             {
                 Tag = id,
@@ -1324,7 +1478,7 @@ public sealed partial class MainWindow : Window
         }
 
         _activeTab = ProjectPageTab.Board;
-        Session.SetBoardScope(null, labelId);
+        Session.ToggleLabelScope(labelId);
         RebuildSidebarNav();
         NavigateProjectTab();
     }
@@ -1394,7 +1548,8 @@ public sealed partial class MainWindow : Window
 
     private async Task RunNavigationSelfTestAsync()
     {
-        var logPath = global::System.IO.Path.Combine(global::System.IO.Path.GetTempPath(), "OpenBoard-nav-selftest.log");
+        var logPath = Environment.GetEnvironmentVariable("OPENBOARD_NAV_SELFTEST_LOG")
+            ?? global::System.IO.Path.Combine(global::System.IO.Path.GetTempPath(), "OpenBoard-nav-selftest.log");
         if (_projects.Count == 0)
         {
             global::System.IO.File.WriteAllText(logPath, "failed: no projects\n");
@@ -1402,6 +1557,17 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await UiThread.InvokeAsync(DispatcherQueue, ShowHome);
+        await Task.Delay(500);
+        await CaptureSelfTestViewAsync("home");
+        if (RootFrame.Content is not MainPage home
+            || Descendants(home).OfType<FrameworkElement>().FirstOrDefault(item => item.Name == "HomeRoot") is not { } homeRoot
+            || homeRoot.ActualWidth > 1121 || homeRoot.ActualWidth <= 0)
+        {
+            global::System.IO.File.WriteAllText(logPath, "failed: home content is not constrained\n");
+            Environment.Exit(1);
+            return;
+        }
         await UiThread.InvokeAsync(DispatcherQueue, () => OpenProject(_projects[0], tab: ProjectPageTab.Board));
 
         for (var attempt = 0; attempt < 80; attempt++)
@@ -1431,14 +1597,575 @@ public sealed partial class MainWindow : Window
 
             if (passed)
             {
-                global::System.IO.File.WriteAllText(logPath, snapshot + "\n");
-                Environment.Exit(0);
+                try
+                {
+                    await CaptureSelfTestViewAsync("board");
+                    var dialogResult = await CheckNewTaskDialogAsync();
+                    var conflictResult = await CheckEditConflictAsync();
+                    var panelResult = await CheckPanelAutosaveAsync();
+                    var markdownResult = CheckMarkdownPreview();
+                    var moduleResult = await CheckNewModuleCommandAsync();
+                    var settingsResult = await CheckSidebarPreferenceAsync();
+                    var chromeResult = CheckShellReadability();
+                    await CaptureSelfTestViewAsync("modules");
+                    await CaptureDialogGalleryAsync();
+                    global::System.IO.File.WriteAllText(logPath, snapshot + "\n" + dialogResult + "\n" + conflictResult + "\n" + panelResult + "\n" + markdownResult + "\n" + moduleResult + "\n" + settingsResult + "\n" + chromeResult + "\n");
+                    Environment.Exit(0);
+                }
+                catch (Exception error)
+                {
+                    global::System.IO.File.WriteAllText(logPath, snapshot + "\nfailed: " + error + "\n");
+                    Environment.Exit(1);
+                }
                 return;
             }
         }
 
         global::System.IO.File.WriteAllText(logPath, "failed: board never loaded\n");
         Environment.Exit(1);
+    }
+
+    private async Task CaptureDialogGalleryAsync()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("OPENBOARD_UI_CAPTURE_DIR"))) return;
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var dialogs = new (string Name, Func<ContentDialog> Create)[]
+        {
+            ("settings", () => new AppSettingsDialog(_storePath)),
+            ("project-settings", () => new ProjectSettingsDialog(_storePath, project)),
+            ("theme", () => new ThemeEditorDialog(_storePath, project)),
+            ("projects", () => new ManageProjectsDialog(_storePath)),
+            ("project-picker", () => new ProjectPickerDialog(_projects)),
+            ("archived", () => new ArchivedTasksDialog(_storePath, project.Id, project.Key)),
+            ("palette", () => new CommandPaletteDialog(_storePath, false)),
+            ("import", () => new ImportJsonDialog()),
+            ("icon-picker", () => new IconPickerDialog()),
+            ("confirm", () => DialogChrome.Confirm("Delete work item?", "This work item will be permanently deleted.", "Delete", destructive: true)),
+        };
+        foreach (var (name, create) in dialogs)
+        {
+            var dialog = create();
+            dialog.XamlRoot = Content.XamlRoot;
+            var opened = new TaskCompletionSource();
+            dialog.Opened += (_, _) => opened.TrySetResult();
+            var showing = ShellDialogs.ShowAsync(dialog);
+            if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task)
+                throw new InvalidOperationException($"{name} dialog did not open.");
+            try
+            {
+                await Task.Delay(200);
+                if (dialog.Content is not FrameworkElement host || host.ActualWidth <= 0
+                    || !Descendants(host).OfType<Button>().Any(button =>
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Close dialog"
+                        && InsideHorizontalBounds(button, host)))
+                    throw new InvalidOperationException($"{name} dialog is missing its close button or content.");
+                foreach (var field in Descendants(host).OfType<TextBox>().Where(field => field.ActualWidth > 0 && field.Visibility == Visibility.Visible))
+                    if (!InsideHorizontalBounds(field, host))
+                        throw new InvalidOperationException($"{name} dialog contains a clipped text field.");
+                foreach (var button in Descendants(host).OfType<Button>().Where(button => button.IsEnabled
+                    && button.Visibility == Visibility.Visible && button.Content is string && button.Background is SolidColorBrush))
+                {
+                    var fill = ((SolidColorBrush)button.Background).Color;
+                    var label = Descendants(button).OfType<TextBlock>().FirstOrDefault(text => text.Foreground is SolidColorBrush);
+                    if (fill.A == 255 && label?.Foreground is SolidColorBrush ink && Contrast(ink.Color, fill) < 4.5)
+                        throw new InvalidOperationException($"{name} dialog button '{button.Content}' has insufficient text contrast.");
+                }
+                await CaptureSelfTestViewAsync("dialog-" + name, host);
+            }
+            finally { dialog.Hide(); await showing; }
+        }
+    }
+
+    private async Task CaptureSelfTestViewAsync(string view, UIElement? element = null)
+    {
+        var directory = Environment.GetEnvironmentVariable("OPENBOARD_UI_CAPTURE_DIR");
+        if (string.IsNullOrEmpty(directory)) return;
+        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        await bitmap.RenderAsync(element ?? RootGrid);
+        var pixels = await bitmap.GetPixelsAsync();
+        var bytes = new byte[pixels.Length];
+        using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(pixels)) reader.ReadBytes(bytes);
+        var theme = Environment.GetEnvironmentVariable("OPENBOARD_APP_THEME") ?? "default";
+        var width = Environment.GetEnvironmentVariable("OPENBOARD_NAV_SELFTEST_WIDTH") ?? "default";
+        var path = global::System.IO.Path.Combine(directory, $"{theme}-{width}-{view}.png");
+        global::System.IO.File.WriteAllBytes(path, []);
+        var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+        using var stream = await file.OpenAsync(Windows.Storage.FileAccessMode.ReadWrite);
+        var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied,
+            (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, bytes);
+        await encoder.FlushAsync();
+    }
+
+    private string CheckShellReadability()
+    {
+        foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+        {
+            var background = ObTheme.ShellBase(theme);
+            if (Contrast(ObTheme.PageText(theme), background) < 4.5
+                || Contrast(ObTheme.MutedText(theme), background) < 4.5)
+                throw new InvalidOperationException("Shell text has insufficient contrast.");
+            var dark = theme == ElementTheme.Dark;
+            var project = new ProjectSummary { ThemeMode = dark ? "dark" : "light", ThemeIntensity = 100,
+                ThemeColors = [dark ? "#FFFFFF" : "#000000"] };
+            var gradient = ObChrome.SidebarBackground(project, theme);
+            foreach (var stop in gradient.GradientStops)
+            {
+                var color = stop.Color;
+                var overlay = dark ? 255 : 0;
+                var worst = Windows.UI.Color.FromArgb(255,
+                    (byte)(color.R * 0.93 + overlay * 0.07), (byte)(color.G * 0.93 + overlay * 0.07),
+                    (byte)(color.B * 0.93 + overlay * 0.07));
+                if (Contrast(ObTheme.SidebarTextSecondary(dark), worst) < 4.5)
+                    throw new InvalidOperationException("Sidebar text has insufficient contrast on an extreme theme.");
+            }
+        }
+        if (SidebarNavList.Parent is not ScrollViewer)
+            throw new InvalidOperationException("Sidebar navigation cannot scroll.");
+        if (TaskMenuBarItem.Items.OfType<MenuFlyoutItem>().Any(item => item.IsEnabled != (Session.SelectedTask is not null && Session.Project is not null)))
+            throw new InvalidOperationException("Task menu availability does not match selection.");
+        TrackWindowPlacement();
+        if (_normalWindowPlacement is not { } placement || placement.Width != AppWindow.Size.Width || placement.Height != AppWindow.Size.Height)
+            throw new InvalidOperationException("Window placement was not tracked.");
+        var previous = AppPreferences.SavedWindowPlacement;
+        try
+        {
+            AppPreferences.SavedWindowPlacement = placement;
+            if (AppPreferences.SavedWindowPlacement != placement)
+                throw new InvalidOperationException("Window placement did not persist.");
+        }
+        finally { AppPreferences.SavedWindowPlacement = previous; }
+        return "Shell: navigation scrolls; menu state and core text contrast passed, including extreme sidebar colors.";
+    }
+
+    private async Task<string> CheckSidebarPreferenceAsync()
+    {
+        if (RootGrid.ActualWidth < 700 && _sidebarVisible)
+            throw new InvalidOperationException("The sidebar did not collapse for a narrow window.");
+        if (!_sidebarVisible) ToggleSidebar();
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var name = "Smoke " + Guid.NewGuid().ToString("N");
+        await Task.Run(() => StoreClient.CreateModule(_storePath, project.Id, name));
+        await Task.Run(() => StoreClient.CreateLabel(_storePath, project.Id, name));
+        async Task SetPreferenceAsync(bool value)
+        {
+            var dialog = new AppSettingsDialog(_storePath) { XamlRoot = Content.XamlRoot };
+            var opened = new TaskCompletionSource();
+            dialog.Opened += (_, _) => opened.TrySetResult();
+            var showing = ShellDialogs.ShowAsync(dialog);
+            if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task)
+                throw new InvalidOperationException("Settings dialog did not open.");
+            try
+            {
+                await Task.Delay(300);
+                var toggle = Descendants((DependencyObject)dialog.Content).OfType<ToggleSwitch>()
+                    .First(control => control.Name == "SidebarPlanningToggle");
+                toggle.IsOn = value;
+            }
+            finally { dialog.Hide(); await showing; }
+            await ReloadSidebarPinsAsync();
+            await Task.Delay(300);
+        }
+        bool HasSection(string name) => Descendants(SidebarNavList).OfType<TextBlock>().Any(text => text.Text == name);
+        await SetPreferenceAsync(false);
+        if (AppPreferences.ShowSidebarModulesAndLabels || HasSection("MODULES") || HasSection("LABELS"))
+            throw new InvalidOperationException("Sidebar preference did not hide modules and labels.");
+        await SetPreferenceAsync(true);
+        if (!AppPreferences.ShowSidebarModulesAndLabels || !HasSection("MODULES") || !HasSection("LABELS"))
+            throw new InvalidOperationException("Sidebar preference did not restore modules and labels.");
+        return "Settings: sidebar modules and labels can be hidden and restored.";
+    }
+
+    private async Task<string> CheckNewModuleCommandAsync()
+    {
+        OnMenuNewModuleClick(this, new RoutedEventArgs());
+        TextBox? field = null;
+        for (var attempt = 0; attempt < 40; attempt++)
+        {
+            await Task.Delay(125);
+            field = RootFrame.Content is DependencyObject root
+                ? Descendants(root).OfType<TextBox>().FirstOrDefault(box => box.Name == "NewModuleBox") : null;
+            if (field?.IsLoaded == true) break;
+        }
+        if (field?.IsLoaded != true || _activeTab != ProjectPageTab.Modules)
+            throw new InvalidOperationException("New module command did not open the module entry field.");
+        field.Text = "Unfinished module";
+        OnMenuNewModuleClick(this, new RoutedEventArgs());
+        if (field.Text != "Unfinished module" || !field.IsLoaded)
+            throw new InvalidOperationException("New module command discarded the existing module name.");
+        return "New module: command opened the entry field and preserved an existing draft.";
+    }
+
+    private static string CheckMarkdownPreview()
+    {
+        var host = new StackPanel();
+        MarkdownPreview.Populate(host, "1. First\n  + Nested\n* [x] Done\n```rust\nlet value = 42;\n```");
+        if (host.Children.Count != 4 || host.Children[0] is not TextBlock ordered
+            || ordered.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().First().Text != "1. First"
+            || host.Children[1] is not TextBlock nested || nested.Margin.Left <= 0
+            || host.Children[2] is not TextBlock check
+            || !check.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().First().Text.StartsWith("☑"))
+            throw new InvalidOperationException("Markdown lists or checkboxes were not rendered correctly.");
+        var fence = (Border)host.Children[3];
+        var layout = (StackPanel)fence.Child;
+        var code = (TextBlock)((StackPanel)((ScrollViewer)layout.Children[1]).Content).Children[0];
+        if (string.Concat(code.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Select(run => run.Text)) != "let value = 42;"
+            || !code.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(run => run.Foreground is not null))
+            throw new InvalidOperationException("Markdown code highlighting lost text or did not apply color.");
+        MarkdownPreview.Populate(host, "#### A **bold** heading\n_italic_ and __bold__\nnormal_identifier");
+        if (host.Children.Count != 3 || host.Children[0] is not TextBlock heading
+            || !heading.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(run => run.Text == "bold"
+                && run.FontWeight == Microsoft.UI.Text.FontWeights.SemiBold)
+            || host.Children[1] is not TextBlock styled
+            || !styled.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(run => run.Text == "italic"
+                && run.FontStyle == Windows.UI.Text.FontStyle.Italic)
+            || host.Children[2] is not TextBlock identifier
+            || string.Concat(identifier.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Select(run => run.Text)) != "normal_identifier")
+            throw new InvalidOperationException("Markdown headings or underscore emphasis were not rendered correctly.");
+        var editor = new LiveMarkdownNotesControl { Text = "Notes" };
+        var modeChanges = 0;
+        editor.PreviewModeChanged += (_, _) => modeChanges++;
+        editor.PreviewOnly = true;
+        editor.PreviewOnly = false;
+        if (editor.Text != "Notes" || modeChanges != 2)
+            throw new InvalidOperationException("Markdown preview mode did not preserve text and notify its host.");
+        return "Markdown: lists, headings, emphasis, code highlighting, and preview mode passed.";
+    }
+
+    private async Task<string> CheckPanelAutosaveAsync()
+    {
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var board = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var task = board.Tasks.OrderByDescending(item => item.Number).First();
+        var otherTitle = "Another smoke task " + Guid.NewGuid().ToString("N");
+        board = await Task.Run(() => StoreClient.CreateTask(_storePath, task.LaneId, otherTitle));
+        var other = board.Tasks.Single(item => item.Title == otherTitle);
+        task = board.Tasks.Single(item => item.Id == task.Id);
+        Session.SetBoard(board);
+        Session.SelectTask(task);
+        TaskPanelPage? panel = null;
+        TextBox? title = null;
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            await Task.Delay(125);
+            panel = TaskPanelFrame.Content as TaskPanelPage;
+            title = panel is null ? null : Descendants(panel).OfType<TextBox>().FirstOrDefault(box => box.Name == "InspectorTitleBox");
+            if (title?.Text == task.Title && panel!.IsLoaded) break;
+        }
+        if (panel is null || title?.Text != task.Title)
+            throw new InvalidOperationException("Task panel did not load the selected task.");
+        await Task.Delay(500);
+        var previousWidth = _inspectorPreferredWidth;
+        _inspectorPreferredWidth = 420;
+        UpdateTaskPanelWidth();
+        var resizedWidth = InspectorScrim.Visibility == Visibility.Visible ? TaskPanelHost.Width : TaskPanelColumn.Width.Value;
+        if (!InspectorResizeHandle.IsTabStop || resizedWidth < 280 || resizedWidth > 420)
+            throw new InvalidOperationException("Task panel resize handle or width constraints are incorrect.");
+        var savedWidth = AppPreferences.InspectorWidth;
+        try
+        {
+            AppPreferences.InspectorWidth = _inspectorPreferredWidth;
+            if (AppPreferences.InspectorWidth != 420)
+                throw new InvalidOperationException("Task panel width did not persist.");
+        }
+        finally
+        {
+            AppPreferences.InspectorWidth = savedWidth;
+            _inspectorPreferredWidth = previousWidth;
+            UpdateTaskPanelWidth();
+        }
+        await CaptureSelfTestViewAsync("task-panel");
+        title.Text = "Panel autosave";
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            await Task.Delay(125);
+            if (!Session.InspectorHasUnsavedChanges && Session.SelectedTask?.Title == "Panel autosave") break;
+        }
+        if (Session.InspectorHasUnsavedChanges || Session.SelectedTask?.Title != "Panel autosave")
+            throw new InvalidOperationException("Task panel autosave did not complete.");
+        task = Session.SelectedTask;
+        title.Text = "Panel unsaved draft";
+        var external = new SaveTaskRequest
+        {
+            Title = task.Title, Notes = "Panel external edit", Priority = task.Priority, Kind = task.Kind,
+            ModuleId = task.ModuleId, DueDate = task.DueDate, LabelIds = task.LabelIds.ToList(), Expected = task,
+        };
+        await Task.Run(() => StoreClient.SaveTask(_storePath, project.Id, task.Id, external));
+        var status = Descendants(panel).OfType<TextBlock>().First(element => element.Name == "PanelStatus");
+        for (var attempt = 0; attempt < 80 && !status.Text.Contains("changed elsewhere"); attempt++)
+            await Task.Delay(125);
+        var reload = Descendants(panel).OfType<Button>().First(element => element.Name == "ReloadTaskButton");
+        if (!status.Text.Contains("changed elsewhere") || title.Text != "Panel unsaved draft"
+            || !Session.InspectorHasUnsavedChanges || reload.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Task panel did not retain the draft and offer reload after a conflict.");
+        var refreshed = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var saved = refreshed.Tasks.Single(item => item.Id == task.Id);
+        if (saved.Title != "Panel autosave" || saved.Notes != "Panel external edit")
+            throw new InvalidOperationException("Task panel conflict overwrote the external update.");
+
+        if (!TryGetBoardPage(out var boardPage) || boardPage is null)
+            throw new InvalidOperationException("Board page was not available for the selection check.");
+        if (boardPage.KeyboardAccelerators.Any(key => key.Key == VirtualKey.K && key.Modifiers == VirtualKeyModifiers.Control)
+            || boardPage.KeyboardAccelerators.Any(key => (key.Key == VirtualKey.Left || key.Key == VirtualKey.Right)
+                && key.Modifiers == (VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu))
+            || !boardPage.KeyboardAccelerators.Any(key => key.Key == VirtualKey.J
+                && key.Modifiers == (VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift)))
+            throw new InvalidOperationException("Board shortcuts conflict with shell navigation.");
+        await NudgeSelectedTaskLaneAsync(1);
+        await MarkSelectedTaskDoneAsync();
+        await ArchiveSelectedTaskAsync();
+        var afterActions = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var retained = afterActions.Tasks.Single(item => item.Id == task.Id);
+        if (retained.LaneId != saved.LaneId || retained.Notes != saved.Notes)
+            throw new InvalidOperationException("A task action modified a work item with an unsaved draft.");
+        boardPage.SelectTask(other);
+        await Task.Delay(300);
+        if (Session.SelectedTask?.Id != task.Id || boardPage.SelectedTaskId != task.Id
+            || title.Text != "Panel unsaved draft")
+            throw new InvalidOperationException("Switching tasks did not preserve the draft and board selection.");
+        Session.SelectTask(null);
+        await Task.Delay(300);
+        if (Session.SelectedTask?.Id != task.Id || title.Text != "Panel unsaved draft"
+            || TaskPanelHost.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Closing the selection lost the conflicted task panel draft.");
+        var close = Descendants(panel).OfType<Button>().First(element => element.Name == "CloseButton");
+        var closePeer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(close);
+        (closePeer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+            as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+            ?? throw new InvalidOperationException("Task panel close button cannot be invoked.")).Invoke();
+        await Task.Delay(500);
+        if (Session.SelectedTask?.Id != task.Id || title.Text != "Panel unsaved draft"
+            || !Session.InspectorHasUnsavedChanges)
+            throw new InvalidOperationException("Closing the task panel lost its conflicted draft.");
+
+        async Task RespondToReloadAsync(string response)
+        {
+            var reloadPeer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(reload);
+            (reloadPeer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+                as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+                ?? throw new InvalidOperationException("Reload button cannot be invoked.")).Invoke();
+            Button? choice = null;
+            for (var attempt = 0; attempt < 40 && choice is null; attempt++)
+            {
+                await Task.Delay(125);
+                choice = ShellDialogs.OpenDialog is { } confirmation
+                    ? Descendants(confirmation).OfType<Button>().FirstOrDefault(button => button.Content as string == response)
+                    : null;
+            }
+            if (choice is null) throw new InvalidOperationException($"Reload confirmation button '{response}' was not found.");
+            var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(choice);
+            (peer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+                as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+                ?? throw new InvalidOperationException("Reload confirmation cannot be invoked.")).Invoke();
+        }
+
+        await RespondToReloadAsync("Cancel");
+        await Task.Delay(300);
+        if (title.Text != "Panel unsaved draft" || !Session.InspectorHasUnsavedChanges)
+            throw new InvalidOperationException("Cancelling reload lost the task panel draft.");
+        await RespondToReloadAsync("Discard and reload");
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            await Task.Delay(125);
+            if (!Session.InspectorHasUnsavedChanges && title.Text == "Panel autosave"
+                && Session.SelectedTask?.Notes == "Panel external edit") break;
+        }
+        if (Session.InspectorHasUnsavedChanges || title.Text != "Panel autosave"
+            || Session.SelectedTask?.Notes != "Panel external edit" || reload.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException($"Reload did not restore the externally saved task: dirty={Session.InspectorHasUnsavedChanges}, title='{title.Text}', notes='{Session.SelectedTask?.Notes}', reload={reload.Visibility}.");
+        return "Task panel: autosave and conflict protection passed; cancel retained the draft and confirmed reload restored the external update.";
+    }
+
+    private async Task<string> CheckEditConflictAsync()
+    {
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var board = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var task = board.Tasks.OrderByDescending(item => item.Number).First();
+        var context = await Task.Run(() => StoreClient.LoadProjectContext(_storePath, project.Id));
+        var dialog = new NewTaskDialog(_storePath, project.Id, board, context, task) { XamlRoot = Content.XamlRoot };
+        var opened = new TaskCompletionSource();
+        dialog.Opened += (_, _) => opened.TrySetResult();
+        var showing = ShellDialogs.ShowAsync(dialog);
+        if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task)
+            throw new InvalidOperationException("Edit task dialog did not open.");
+        try
+        {
+            await Task.Delay(300);
+            var elements = Descendants((DependencyObject)dialog.Content).OfType<FrameworkElement>().ToList();
+            var title = elements.OfType<TextBox>().First(box => box.PlaceholderText == "What needs doing?");
+            title.Text = "Local unsaved edit";
+            var external = new SaveTaskRequest
+            {
+                Title = task.Title, Notes = "External edit", Priority = task.Priority, Kind = task.Kind,
+                ModuleId = task.ModuleId, DueDate = task.DueDate, LabelIds = task.LabelIds.ToList(), Expected = task,
+            };
+            await Task.Run(() => StoreClient.SaveTask(_storePath, project.Id, task.Id, external));
+            var save = Descendants(dialog).OfType<Button>().First(button => button.Content as string == "Save");
+            var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(save);
+            var invoke = peer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+                as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+                ?? throw new InvalidOperationException("Edit task Save button cannot be invoked.");
+            invoke.Invoke();
+            for (var attempt = 0; attempt < 40 && !elements.OfType<InfoBar>().Any(info => info.IsOpen); attempt++)
+                await Task.Delay(125);
+            if (showing.IsCompleted || title.Text != "Local unsaved edit"
+                || !elements.OfType<InfoBar>().Any(info => info.IsOpen && info.Message.Contains("changed elsewhere")))
+                throw new InvalidOperationException("The edit conflict did not preserve the draft and show an error.");
+            var refreshed = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+            var saved = refreshed.Tasks.Single(item => item.Id == task.Id);
+            if (saved.Title != task.Title || saved.Notes != "External edit")
+                throw new InvalidOperationException("The edit conflict overwrote external changes.");
+            return "Edit task: external-change conflict preserved both the saved update and the unsaved draft.";
+        }
+        finally
+        {
+            if (!showing.IsCompleted) dialog.Hide();
+            await showing;
+        }
+    }
+
+    private async Task<string> CheckNewTaskDialogAsync()
+    {
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var board = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var context = await Task.Run(() => StoreClient.LoadProjectContext(_storePath, project.Id));
+        var dialog = new NewTaskDialog(_storePath, project.Id, board, context) { XamlRoot = Content.XamlRoot };
+        var opened = new TaskCompletionSource();
+        dialog.Opened += (_, _) => opened.TrySetResult();
+        var showing = ShellDialogs.ShowAsync(dialog);
+        if (await Task.WhenAny(opened.Task, Task.Delay(5000)) != opened.Task)
+            throw new InvalidOperationException("New task dialog did not open.");
+        try
+        {
+            await Task.Delay(300);
+            await CaptureSelfTestViewAsync("new-task", (UIElement)dialog.Content);
+            if (dialog.Content is not FrameworkElement host || host.ActualWidth <= 0)
+                throw new InvalidOperationException("New task dialog content has no width.");
+            if (host.ActualWidth > dialog.XamlRoot.Size.Width)
+                throw new InvalidOperationException("New task content is wider than the window.");
+            var elements = Descendants(host).OfType<FrameworkElement>().ToList();
+            var close = elements.OfType<Button>().FirstOrDefault(button =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Close dialog");
+            if (close is null || !InsideHorizontalBounds(close, host))
+                throw new InvalidOperationException("New task close button is missing or clipped.");
+            var combos = elements.OfType<ComboBox>().ToList();
+            var toolbarScroll = elements.OfType<ScrollViewer>().First(item => item.Name == "MarkdownToolbarScroll");
+            var toolbarMore = elements.OfType<Button>().First(item => item.Name == "MarkdownToolbarMore");
+            if (!InsideHorizontalBounds(toolbarScroll, host)
+                || (toolbarScroll.ScrollableWidth > 1 && !InsideHorizontalBounds(toolbarMore, host)))
+                throw new InvalidOperationException($"Markdown toolbar is clipped: host={host.ActualWidth}, toolbar={toolbarScroll.ActualWidth}, extent={toolbarScroll.ExtentWidth}, viewport={toolbarScroll.ViewportWidth}, more={toolbarMore.Visibility}.");
+            if (combos.Count != 4)
+                throw new InvalidOperationException($"Expected four task dropdowns, found {combos.Count}.");
+            var titleLabel = elements.OfType<TextBlock>().FirstOrDefault(text => text.Text == "Title");
+            var titleField = elements.OfType<TextBox>().FirstOrDefault(box => box.PlaceholderText == "What needs doing?");
+            var surface = ObTheme.DialogSurface(dialog.RequestedTheme);
+            if (titleLabel?.Foreground is not SolidColorBrush labelBrush || Contrast(labelBrush.Color, surface) < 4.5)
+                throw new InvalidOperationException("New task title label has insufficient contrast.");
+            if (titleField?.Foreground is not SolidColorBrush textBrush || titleField.Background is not SolidColorBrush fieldBrush
+                || Contrast(textBrush.Color, fieldBrush.Color) < 4.5)
+                throw new InvalidOperationException("New task title field has insufficient contrast.");
+            foreach (var combo in combos)
+            {
+                var glyph = Descendants(combo).OfType<FrameworkElement>().FirstOrDefault(element => element.Name == "DropDownGlyph");
+                if (glyph is null || !InsideHorizontalBounds(glyph, host))
+                    throw new InvalidOperationException("A task dropdown arrow is missing or clipped.");
+            }
+            var notes = elements.OfType<TextBox>().First(box => box.AcceptsReturn);
+            var due = elements.OfType<TextBox>().First(box => box.PlaceholderText == "YYYY-MM-DD");
+            var primary = Descendants(dialog).OfType<Button>().FirstOrDefault(button => button.Content as string == "Create")
+                ?? throw new InvalidOperationException("New task Create button was not found.");
+            if (primary.Background is SolidColorBrush primaryFill && primaryFill.Color.A == 255
+                && Descendants(primary).OfType<TextBlock>().FirstOrDefault(label => label.Foreground is SolidColorBrush)?.Foreground is SolidColorBrush primaryInk
+                && Contrast(primaryInk.Color, primaryFill.Color) < 4.5)
+                throw new InvalidOperationException("New task Create button has insufficient text contrast.");
+            var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(primary);
+            var invoke = peer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+                as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+                ?? throw new InvalidOperationException("New task Create button cannot be invoked.");
+            var title = "UI smoke " + Guid.NewGuid().ToString("N");
+            titleField.Text = title;
+            notes.Text = "Smoke test notes";
+            notes.Select(0, 5);
+            var boldButton = elements.OfType<Button>().First(button =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Bold (Ctrl+B)");
+            var boldPeer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(boldButton);
+            (boldPeer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+                as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+                ?? throw new InvalidOperationException("Markdown bold button cannot be invoked.")).Invoke();
+            if (notes.Text != "**Smoke** test notes" || notes.SelectedText != "Smoke")
+                throw new InvalidOperationException("Markdown toolbar did not format the selected text.");
+            notes.Undo();
+            if (notes.Text != "Smoke test notes")
+                throw new InvalidOperationException("Markdown toolbar formatting could not be undone.");
+            notes.Text = "First\nSecond";
+            notes.Select(0, notes.Text.Length);
+            var listButton = elements.OfType<Button>().First(button =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Numbered list");
+            var listPeer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(listButton);
+            (listPeer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+                as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+                ?? throw new InvalidOperationException("Markdown numbered-list button cannot be invoked.")).Invoke();
+            if (notes.Text.Replace("\r\n", "\n").Replace('\r', '\n') != "1. First\n2. Second")
+                throw new InvalidOperationException($"Markdown toolbar did not format multiple selected lines: {notes.Text.Replace("\r", "<CR>").Replace("\n", "<LF>")}");
+            notes.Undo();
+            if (notes.Text.Replace("\r\n", "\n").Replace('\r', '\n') != "First\nSecond")
+                throw new InvalidOperationException("Markdown list formatting could not be undone.");
+            notes.Text = "Smoke test notes";
+            due.Text = "2026-02-30";
+            invoke.Invoke();
+            await Task.Delay(200);
+            if (showing.IsCompleted || !elements.OfType<InfoBar>().Any(info => info.IsOpen && info.Title == "Invalid due date"))
+                throw new InvalidOperationException("An invalid due date was not rejected in the dialog.");
+            var afterInvalid = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+            if (afterInvalid.Tasks.Count != board.Tasks.Count)
+                throw new InvalidOperationException("Invalid task submission changed the store.");
+            due.Text = "2026-12-05";
+            combos[1].SelectedItem = combos[1].Items.OfType<ComboBoxItem>().First(item => (string?)item.Tag == "high");
+            combos[2].SelectedItem = combos[2].Items.OfType<ComboBoxItem>().First(item => (string?)item.Tag == "bug");
+            invoke.Invoke();
+            if (await Task.WhenAny(showing, Task.Delay(5000)) != showing || await showing != ContentDialogResult.Primary)
+                throw new InvalidOperationException("New task did not complete after a valid submission.");
+            var savedBoard = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+            var saved = savedBoard.Tasks.SingleOrDefault(task => task.Id == dialog.SavedTask?.Id);
+            if (saved is null || saved.Title != title || saved.Notes != "Smoke test notes"
+                || saved.DueDate != "2026-12-05" || saved.Priority != "high" || saved.Kind != "bug")
+                throw new InvalidOperationException("New task fields were not saved correctly.");
+            return $"New task ({dialog.RequestedTheme}, window {dialog.XamlRoot.Size.Width:F0}px): close button and {combos.Count} dropdown arrows fit; text contrast, date validation, and task creation passed.";
+        }
+        finally
+        {
+            if (!showing.IsCompleted) dialog.Hide();
+            await showing;
+        }
+    }
+
+    private static double Contrast(Windows.UI.Color foreground, Windows.UI.Color background)
+    {
+        var alpha = foreground.A / 255.0;
+        static double Linear(double value) => value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        static double Luminance(double r, double g, double b) => 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
+        var back = Luminance(background.R / 255.0, background.G / 255.0, background.B / 255.0);
+        var front = Luminance((foreground.R * alpha + background.R * (1 - alpha)) / 255.0,
+            (foreground.G * alpha + background.G * (1 - alpha)) / 255.0,
+            (foreground.B * alpha + background.B * (1 - alpha)) / 255.0);
+        return (Math.Max(front, back) + 0.05) / (Math.Min(front, back) + 0.05);
+    }
+
+    private static bool InsideHorizontalBounds(FrameworkElement element, FrameworkElement host)
+    {
+        if (element.ActualWidth <= 0 || element.Visibility != Visibility.Visible) return false;
+        var point = element.TransformToVisual(host).TransformPoint(new Windows.Foundation.Point(0, 0));
+        return point.X >= -1 && point.X + element.ActualWidth <= host.ActualWidth + 1;
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
     }
 
     private async void OnCreateProjectClick(object sender, RoutedEventArgs e) => await CreateProjectAsync();
@@ -1456,7 +2183,8 @@ public sealed partial class MainWindow : Window
 
     public async Task ShowTaskEditorAsync()
     {
-        if (_activeProject is null || string.IsNullOrEmpty(_storePath) || Session.SelectedTask is not { } task)
+        if (_activeProject is null || string.IsNullOrEmpty(_storePath) || Session.SelectedTask is not { } task
+            || !CanLeaveDirtyInspector())
         {
             return;
         }
@@ -1544,6 +2272,7 @@ public sealed partial class MainWindow : Window
             {
                 // Best-effort only.
             }
+            ShowShellError("Could not create work item", error.Message);
         }
     }
 
@@ -1700,6 +2429,15 @@ public sealed partial class MainWindow : Window
 
                 OpenProject(project, search.TaskId);
                 break;
+            case PaletteSelection.Module module:
+                var moduleProjects = await Task.Run(() => StoreClient.LoadProjects(_storePath));
+                var moduleProject = moduleProjects.FirstOrDefault(item => item.Id == module.ProjectId);
+                if (moduleProject is not null)
+                {
+                    OpenProject(moduleProject);
+                    FocusBoardWithModule(module.ModuleId);
+                }
+                break;
         }
     }
 
@@ -1735,6 +2473,7 @@ public sealed partial class MainWindow : Window
 
     public async Task ShowManageProjectsAsync()
     {
+        if (!CanLeaveDirtyInspector()) return;
         if (string.IsNullOrEmpty(_storePath))
         {
             _storePath = StoreClient.DefaultStorePath();
@@ -1806,6 +2545,7 @@ public sealed partial class MainWindow : Window
 
     public async Task ImportDataAsync()
     {
+        if (!CanLeaveDirtyInspector()) return;
         EnsureStorePath();
         var json = await DataTransferHelper.PickImportJsonAsync(this);
         if (json is null)
@@ -1833,6 +2573,7 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        if (!CanLeaveDirtyInspector()) return;
         var summary = await Task.Run(() => StoreClient.ImportJson(_storePath, json, modeDialog.Mode));
         await ReloadProjectsAsync();
         if (RootFrame.Content is MainPage home)
@@ -1859,7 +2600,7 @@ public sealed partial class MainWindow : Window
 
     public async Task ArchiveActiveProjectAsync()
     {
-        if (_activeProject is null)
+        if (_activeProject is null || !CanLeaveDirtyInspector())
         {
             return;
         }
@@ -1873,7 +2614,7 @@ public sealed partial class MainWindow : Window
 
     public async Task DeleteActiveProjectAsync()
     {
-        if (_activeProject is null)
+        if (_activeProject is null || !CanLeaveDirtyInspector())
         {
             return;
         }
@@ -1903,11 +2644,23 @@ public sealed partial class MainWindow : Window
         }
 
         EnsureStorePath();
-        var dialog = new ArchivedTasksDialog(_storePath, _activeProject.Id, _activeProject.Key)
+        var projectId = _activeProject.Id;
+        var dialog = new ArchivedTasksDialog(_storePath, projectId, _activeProject.Key)
         {
             XamlRoot = Content.XamlRoot,
         };
-        await ShellDialogs.ShowAsync(dialog);
+        if (await ShellDialogs.ShowAsync(dialog) == ContentDialogResult.Primary && dialog.RestoredTaskId is { } taskId)
+        {
+            try
+            {
+                var snapshot = await Task.Run(() => StoreClient.RestoreTask(_storePath, projectId, taskId));
+                if (_activeProject?.Id == projectId) Session.SetBoard(snapshot);
+            }
+            catch (Exception error)
+            {
+                ShowShellError("Could not restore work item", error.Message);
+            }
+        }
     }
 
     private void OnMenuNewTaskClick(object sender, RoutedEventArgs e) => App.RequestNewTask();
@@ -1978,15 +2731,16 @@ public sealed partial class MainWindow : Window
         var box = new TextBox
         {
             Text = _activeProject.Name,
-            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
+            Header = "Project name",
         };
+        DialogChrome.StyleField(box);
         var dialog = new ContentDialog
         {
             Title = "Rename project",
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
             XamlRoot = Content.XamlRoot,
-            Content = DialogChrome.Panel(box),
+            Content = DialogChrome.Panel(DialogChrome.EnsureLabeled(box)),
         };
         if (await ShellDialogs.ShowAsync(dialog) != ContentDialogResult.Primary)
         {
@@ -2027,7 +2781,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnMenuEditThemeClick(object sender, RoutedEventArgs e) => await OpenThemeEditorAsync();
 
-    private void OnMenuNewModuleClick(object sender, RoutedEventArgs e) => SwitchTab(ProjectPageTab.Modules);
+    private void OnMenuNewModuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_activeProject is null) return;
+        if (_activeTab != ProjectPageTab.Modules) SwitchTab(ProjectPageTab.Modules);
+        if (RootFrame.Content is ProjectPage projectPage) projectPage.FocusNewModule();
+    }
 
     private async void OnMenuExportProjectClick(object sender, RoutedEventArgs e)
     {
@@ -2141,6 +2900,7 @@ public sealed partial class MainWindow : Window
 
     private async Task NudgeSelectedTaskLaneAsync(int delta)
     {
+        if (!CanLeaveDirtyInspector()) return;
         if (Session.Project is not { } project || Session.SelectedTask is not { } task || Session.Board is not { } board)
         {
             return;
@@ -2178,6 +2938,7 @@ public sealed partial class MainWindow : Window
 
     private async Task MarkSelectedTaskDoneAsync()
     {
+        if (!CanLeaveDirtyInspector()) return;
         if (Session.Project is not { } project || Session.SelectedTask is not { } task)
         {
             return;
@@ -2198,6 +2959,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ArchiveSelectedTaskAsync()
     {
+        if (!CanLeaveDirtyInspector()) return;
         if (Session.Project is not { } project || Session.SelectedTask is not { } task)
         {
             return;
@@ -2218,6 +2980,7 @@ public sealed partial class MainWindow : Window
 
     private async Task DeleteSelectedTaskAsync()
     {
+        if (!CanLeaveDirtyInspector()) return;
         if (Session.Project is not { } project || Session.SelectedTask is not { } task)
         {
             return;
@@ -2276,5 +3039,21 @@ public sealed partial class MainWindow : Window
             _noticeTimer?.Stop();
         };
         _noticeTimer.Start();
+    }
+
+    private void ShowShellError(string title, string message)
+    {
+        ShellNotice.Title = title;
+        ShellNotice.Message = message;
+        ShellNotice.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error;
+        ShellNotice.IsOpen = true;
+        _noticeTimer?.Stop();
+    }
+
+    private bool CanLeaveDirtyInspector()
+    {
+        if (!Session.InspectorHasUnsavedChanges) return true;
+        ShowShellError("Unsaved work item", "Save or correct the work item before leaving this project.");
+        return false;
     }
 }

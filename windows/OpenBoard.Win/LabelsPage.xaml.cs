@@ -108,11 +108,12 @@ public sealed partial class LabelsPage : Page
             return;
         }
 
-        var box = new TextBox { Text = row.Name, Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"] };
+        var box = new TextBox { Text = row.Name, Header = "Label name" };
+        DialogChrome.StyleField(box);
         var dialog = new ContentDialog
         {
             Title = "Rename label",
-            Content = box,
+            Content = DialogChrome.EnsureLabeled(box),
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
             XamlRoot = XamlRoot,

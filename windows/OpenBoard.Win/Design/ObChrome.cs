@@ -10,7 +10,12 @@ namespace OpenBoard_Win.Design;
 public static class ObChrome
 {
     public static bool ResolveDarkSidebar(ProjectSummary? project, ElementTheme windowTheme) =>
-        ObTheme.IsDark(ObTheme.ResolveWindowTheme(windowTheme));
+        project?.ThemeMode?.ToLowerInvariant() switch
+        {
+            "dark" => true,
+            "light" => false,
+            _ => ObTheme.IsDark(ObTheme.ResolveWindowTheme(windowTheme)),
+        };
 
     public static void ApplyWindowShell(
         ElementTheme theme,
@@ -26,6 +31,10 @@ public static class ObChrome
         var resolved = ObTheme.ResolveWindowTheme(theme);
         var pageTheme = ObTheme.PageChromeTheme(project, theme);
         var darkSidebar = ResolveDarkSidebar(project, theme);
+        if (sidebarRoot is FrameworkElement sidebar)
+        {
+            sidebar.RequestedTheme = darkSidebar ? ElementTheme.Dark : ElementTheme.Light;
+        }
         if (sidebarGradientFill is not null)
         {
             sidebarGradientFill.Fill = SidebarBackground(project, theme);
@@ -53,14 +62,14 @@ public static class ObChrome
 
         SetBrush("SidebarPrimaryBrush", ObTheme.SidebarTextPrimary(darkSidebar));
         SetBrush("SidebarSecondaryBrush", ObTheme.SidebarTextSecondary(darkSidebar));
-        SetBrush("SidebarSelectionBrush", ObTheme.SidebarGlassFill(darkSidebar, selected: true));
-        SetBrush("SidebarStrokeBrush", ObTheme.SidebarGlassStroke(darkSidebar));
-        SetBrush("SidebarHoverBrush", ObTheme.SidebarGlassFillHover(darkSidebar));
-        SetBrush("SidebarPressedBrush", ObTheme.SidebarGlassFillPressed(darkSidebar));
+        SetBrush("SidebarSelectionBrush", ObTheme.SidebarTintFill(darkSidebar, selected: true));
+        SetBrush("SidebarStrokeBrush", ObTheme.SidebarTintStroke(darkSidebar));
+        SetBrush("SidebarHoverBrush", ObTheme.SidebarTintFillHover(darkSidebar));
+        SetBrush("SidebarPressedBrush", ObTheme.SidebarTintFillPressed(darkSidebar));
 
         if (sidebarGrain is not null)
         {
-            sidebarGrain.Opacity = (project?.ThemeGrain ?? 20) / 100.0 * 0.35;
+            sidebarGrain.Opacity = Math.Clamp((project?.ThemeGrain ?? 20) / 100.0, 0, 1) * 0.07;
         }
     }
 
@@ -87,10 +96,12 @@ public static class ObChrome
         SetBrush("OpenBoardCardBorderBrush", ObTheme.CardStroke(theme));
         SetBrush("OpenBoardControlHoverBrush", ObTheme.ControlHover(theme));
         SetBrush("OpenBoardControlPressedBrush", ObTheme.ControlPressed(theme));
-        SetBrush("OpenBoardErrorBrush", Color.FromArgb(255, 196, 43, 28));
+        SetBrush("OpenBoardErrorBrush", dark
+            ? Color.FromArgb(255, 255, 180, 171)
+            : Color.FromArgb(255, 170, 35, 25));
         if (!darkSidebar)
         {
-            SetBrush("SidebarHoverBrush", ObTheme.SidebarGlassFillHover(false));
+            SetBrush("SidebarHoverBrush", ObTheme.SidebarTintFillHover(false));
         }
     }
 
@@ -108,27 +119,31 @@ public static class ObChrome
 
     public static LinearGradientBrush SidebarBackground(ProjectSummary? project, ElementTheme windowTheme)
     {
-        var pageTheme = ObTheme.PageChromeTheme(project, windowTheme);
-        var anchor = ObTheme.ShellBase(pageTheme);
+        var darkSidebar = ResolveDarkSidebar(project, windowTheme);
+        var anchor = ObTheme.ShellBase(darkSidebar ? ElementTheme.Dark : ElementTheme.Light);
 
         if (project is null)
         {
-            return SubtleShellGradient(anchor, ObTheme.IsDark(pageTheme));
+            return SubtleShellGradient(anchor, darkSidebar);
         }
 
         var colors = ProjectTheme.ResolveGradientColors(project);
         var intensity = project.ThemeIntensity;
-        var mix = Math.Clamp(intensity / 100.0, 0.2, 0.85);
+        var mix = Math.Clamp(intensity / 100.0, 0, 1);
         var stops = new GradientStopCollection();
         for (var i = 0; i < colors.Count; i++)
         {
             var c = colors[i];
-            var wash = Blend(anchor, c, mix * 0.38);
+            var wash = Blend(anchor, c, mix * 0.20);
             stops.Add(new GradientStop
             {
                 Color = Color.FromArgb(255, wash.R, wash.G, wash.B),
                 Offset = colors.Count == 1 ? 0 : i / (double)(colors.Count - 1),
             });
+        }
+        if (stops.Count == 1)
+        {
+            stops.Add(new GradientStop { Color = stops[0].Color, Offset = 1 });
         }
 
         return new LinearGradientBrush

@@ -17,7 +17,10 @@ public sealed partial class TaskPanelPage : Page
     private Microsoft.UI.Xaml.DispatcherTimer? _autosaveTimer;
     private bool _suppressAutosave;
     private bool _dirty;
+    private long _editRevision;
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
     private string? _loadedTaskId;
+    private TaskSummary? _baseline;
 
     public TaskPanelPage()
     {
@@ -30,6 +33,11 @@ public sealed partial class TaskPanelPage : Page
             if (NotesHost.Children.Count == 0)
             {
                 NotesEditor.TextChanged += OnNotesChanged;
+                NotesEditor.PreviewModeChanged += (_, _) =>
+                {
+                    NotesPreviewOnlyToggle.IsChecked = NotesEditor.PreviewOnly;
+                    NotesPreviewOnlyToggle.Content = NotesEditor.PreviewOnly ? "Edit" : "Preview";
+                };
                 NotesHost.Children.Add(NotesEditor);
             }
 
@@ -37,7 +45,6 @@ public sealed partial class TaskPanelPage : Page
             StyleTab(TabDetails, true);
             StyleTab(TabHistory, false);
             ReloadFromSession();
-            WireNotesShortcuts();
             DetailsScroll.SizeChanged += (_, _) => UpdatePropertyColumns();
             SizeChanged += (_, _) => UpdatePropertyColumns();
             if (Shell is not null)
@@ -56,7 +63,8 @@ public sealed partial class TaskPanelPage : Page
         };
     }
 
-    internal void ReloadFromSession() => _ = ReloadCoreAsync();
+    internal void ReloadFromSession() => OnSessionChanged();
+    internal Task<bool> SavePendingAsync() => FlushSaveIfNeededAsync();
 
     public void FocusTitleField()
     {
@@ -93,14 +101,26 @@ public sealed partial class TaskPanelPage : Page
 
     private void OnSessionChanged()
     {
-        var taskId = Shell?.Session.SelectedTask?.Id;
-        if (taskId is not null && taskId == _loadedTaskId && !_dirty)
+        var session = Shell?.Session;
+        var taskId = session?.SelectedTask?.Id;
+        if (_dirty && _loadedTaskId is not null && taskId != _loadedTaskId)
         {
-            if (Shell?.Session.Board is { } board)
+            var previous = session?.Board?.Tasks.FirstOrDefault(task => task.Id == _loadedTaskId);
+            if (previous is not null)
             {
-                PopulateMoveLanes(board, Shell.Session.SelectedTask?.LaneId);
+                session!.SelectTask(previous);
+                SetSaveStatus("Save your changes before switching work items.", error: true);
             }
-
+            return;
+        }
+        if (taskId is not null && taskId == _loadedTaskId)
+        {
+            if (!_dirty && session?.Board is { } board)
+            {
+                _suppressAutosave = true;
+                PopulateMoveLanes(board, session.SelectedTask?.LaneId);
+                _suppressAutosave = false;
+            }
             return;
         }
 
@@ -158,6 +178,7 @@ public sealed partial class TaskPanelPage : Page
         MoveLaneBox.PlaceholderText =
             session.Board?.Lanes.FirstOrDefault(lane => lane.Id == task.LaneId)?.Name ?? "Lane";
         _loadedTaskId = task.Id;
+        _baseline = task;
         _dirty = false;
         Shell?.Session.SetInspectorDirty(false);
         _suppressAutosave = false;
@@ -167,33 +188,6 @@ public sealed partial class TaskPanelPage : Page
         {
             await LoadHistoryAsync(task.Id);
         }
-    }
-
-    private void WireNotesShortcuts()
-    {
-        var bold = new KeyboardAccelerator
-        {
-            Key = VirtualKey.B,
-            Modifiers = VirtualKeyModifiers.Control,
-        };
-        bold.Invoked += (_, _) =>
-        {
-            NotesEditor.WrapSelection("**", "**");
-            return;
-        };
-        KeyboardAccelerators.Add(bold);
-
-        var italic = new KeyboardAccelerator
-        {
-            Key = VirtualKey.I,
-            Modifiers = VirtualKeyModifiers.Control,
-        };
-        italic.Invoked += (_, _) =>
-        {
-            NotesEditor.WrapSelection("*", "*");
-            return;
-        };
-        KeyboardAccelerators.Add(italic);
     }
 
     private void EnsureChoices()
@@ -267,7 +261,7 @@ public sealed partial class TaskPanelPage : Page
 
     private async void OnCloseClick(object sender, RoutedEventArgs e)
     {
-        await FlushSaveIfNeededAsync();
+        if (!await FlushSaveIfNeededAsync()) return;
         Shell?.Session.SelectTask(null);
     }
 
@@ -275,7 +269,7 @@ public sealed partial class TaskPanelPage : Page
     {
         if (Shell is not null)
         {
-            await FlushSaveIfNeededAsync();
+            if (!await FlushSaveIfNeededAsync()) return;
             await Shell.ShowTaskEditorAsync();
         }
     }
@@ -300,6 +294,7 @@ public sealed partial class TaskPanelPage : Page
         }
 
         _dirty = true;
+        _editRevision++;
         Shell?.Session.SetInspectorDirty(true);
         SaveButton.Visibility = Visibility.Visible;
         SetSaveStatus("Unsaved changes");
@@ -327,49 +322,71 @@ public sealed partial class TaskPanelPage : Page
         await AutoSaveAsync();
     }
 
-    private async Task FlushSaveIfNeededAsync()
+    private async Task<bool> FlushSaveIfNeededAsync()
     {
         if (!_dirty)
         {
             Shell?.Session.FlushPendingExternalBoard();
-            return;
+            return true;
         }
 
         _autosaveTimer?.Stop();
-        await AutoSaveAsync();
+        while (_dirty)
+        {
+            if (!await AutoSaveAsync()) return false;
+        }
+        return true;
     }
 
-    private async Task AutoSaveAsync()
+    private async Task<bool> AutoSaveAsync()
     {
-        var session = Shell?.Session;
-        if (session?.Project is not { } project || session.SelectedTask is not { } task)
-        {
-            return;
-        }
-
-        SetSaveStatus("Saving…", saving: true);
+        await _saveGate.WaitAsync();
         try
         {
+            if (!_dirty) return true;
+            var session = Shell?.Session;
+            if (session?.Project is not { } project || session.SelectedTask is not { } task
+                || task.Id != _loadedTaskId)
+                return false;
+
+            SetSaveStatus("Saving…", saving: true);
+            var revision = _editRevision;
             var request = BuildSaveRequest(task);
 
             var snapshot = await Task.Run(() =>
                 StoreClient.SaveTask(project.StorePath, project.Project.Id, task.Id, request));
+            if (session.Project?.Project.Id != project.Project.Id || session.SelectedTask?.Id != task.Id)
+                return false;
+            var stillDirty = revision != _editRevision;
+            _dirty = stillDirty;
             session.SetBoard(snapshot);
             var updated = snapshot.Tasks.FirstOrDefault(t => t.Id == task.Id) ?? task;
+            _baseline = updated;
             _suppressAutosave = true;
             session.SelectTask(updated);
             _loadedTaskId = updated.Id;
             _suppressAutosave = false;
-            _dirty = false;
-            session.SetInspectorDirty(false);
-            session.FlushPendingExternalBoard();
-            SaveButton.Visibility = Visibility.Collapsed;
-            SetSaveStatus("Saved");
+            session.SetInspectorDirty(stillDirty);
+            if (stillDirty)
+            {
+                SetSaveStatus("Unsaved changes");
+                ScheduleAutosave();
+            }
+            else
+            {
+                session.FlushPendingExternalBoard();
+                SaveButton.Visibility = Visibility.Collapsed;
+                ReloadTaskButton.Visibility = Visibility.Collapsed;
+                SetSaveStatus("Saved");
+            }
+            return true;
         }
         catch (Exception error)
         {
             SetSaveStatus(error.Message, error: true);
+            return false;
         }
+        finally { _saveGate.Release(); }
     }
 
     private async void OnPinClick(object sender, RoutedEventArgs e)
@@ -420,6 +437,37 @@ public sealed partial class TaskPanelPage : Page
 
     private async void OnSaveClick(object sender, RoutedEventArgs e) => await AutoSaveAsync();
 
+    private async void OnReloadTaskClick(object sender, RoutedEventArgs e)
+    {
+        var session = Shell?.Session;
+        if (session?.Project is not { } project || _loadedTaskId is not { } taskId) return;
+        var confirm = DialogChrome.Confirm("Discard unsaved edits?",
+            "Reloading replaces your unsaved edits with the current saved work item.", "Discard and reload", destructive: true);
+        confirm.XamlRoot = XamlRoot;
+        if (await ShellDialogs.ShowAsync(confirm) != ContentDialogResult.Primary) return;
+        _autosaveTimer?.Stop();
+        var revision = _editRevision;
+        await _saveGate.WaitAsync();
+        try
+        {
+            var snapshot = await Task.Run(() => StoreClient.LoadBoard(project.StorePath, project.Project.Id));
+            if (_editRevision != revision || session.Project?.Project.Id != project.Project.Id || _loadedTaskId != taskId)
+            {
+                SetSaveStatus("The work item changed while reloading. Please try again.", error: true);
+                return;
+            }
+            _dirty = false;
+            _loadedTaskId = null;
+            _baseline = null;
+            session.SetInspectorDirty(false);
+            session.SetBoard(snapshot);
+            session.SelectTask(snapshot.Tasks.FirstOrDefault(task => task.Id == taskId));
+            ReloadTaskButton.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception error) { SetSaveStatus(error.Message, error: true); }
+        finally { _saveGate.Release(); }
+    }
+
     private async void OnDoneClick(object sender, RoutedEventArgs e)
     {
         var session = Shell?.Session;
@@ -428,7 +476,7 @@ public sealed partial class TaskPanelPage : Page
             return;
         }
 
-        await FlushSaveIfNeededAsync();
+        if (!await FlushSaveIfNeededAsync()) return;
         try
         {
             var snapshot = await Task.Run(() =>
@@ -450,7 +498,7 @@ public sealed partial class TaskPanelPage : Page
             return;
         }
 
-        await FlushSaveIfNeededAsync();
+        if (!await FlushSaveIfNeededAsync()) return;
         try
         {
             var snapshot = await Task.Run(() =>
@@ -484,6 +532,7 @@ public sealed partial class TaskPanelPage : Page
             DueDate = string.IsNullOrWhiteSpace(DueDateBox.Text) ? null : DueDateBox.Text.Trim(),
             LabelIds = SelectedLabelIds(),
             MoveToLaneId = moveLane is not null && moveLane != task.LaneId ? moveLane : null,
+            Expected = _baseline,
         };
     }
 
@@ -569,6 +618,7 @@ public sealed partial class TaskPanelPage : Page
         {
             SaveButton.Visibility = Visibility.Visible;
         }
+        if (error && _dirty) ReloadTaskButton.Visibility = Visibility.Visible;
     }
 
     private static void SelectComboTag(ComboBox box, string? tag)

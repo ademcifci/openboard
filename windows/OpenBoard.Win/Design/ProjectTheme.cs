@@ -57,15 +57,13 @@ public static class ProjectTheme
 
     public static IReadOnlyList<Color> ResolveGradientColors(ProjectSummary? project)
     {
-        if (project?.ThemeColors is { Count: >= 2 })
+        if (project?.ThemeColors is { Count: >= 1 })
         {
             return project.ThemeColors.Select(ParseHex).Take(3).ToList();
         }
 
         var primary = TokenColor(project?.Color);
-        var secondary = Blend(primary, TokenColor("purple"), 0.35);
-        var tertiary = Blend(primary, TokenColor("pink"), 0.25);
-        return [primary, secondary, tertiary];
+        return [primary];
     }
 
     public static LinearGradientBrush SidebarBrush(ProjectSummary? project, bool darkChrome)
@@ -128,10 +126,4 @@ public static class ProjectTheme
         };
     }
 
-    private static Color Blend(Color a, Color b, double t) =>
-        Color.FromArgb(
-            255,
-            (byte)(a.R + (b.R - a.R) * t),
-            (byte)(a.G + (b.G - a.G) * t),
-            (byte)(a.B + (b.B - a.B) * t));
 }

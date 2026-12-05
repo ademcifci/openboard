@@ -34,6 +34,12 @@ internal static class NativeMethods
     public static extern nint openboard_create_task(nint pathUtf8, nint laneIdUtf8, nint titleUtf8);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_task_at(nint pathUtf8, nint laneIdUtf8, nint titleUtf8, [MarshalAs(UnmanagedType.I1)] bool atTop);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern nint openboard_create_task_json(nint path, nint projectId, nint laneId, nint payload, [MarshalAs(UnmanagedType.I1)] bool atTop);
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
     public static extern nint openboard_move_task(nint pathUtf8, nint taskIdUtf8, nint laneIdUtf8, uint index);
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

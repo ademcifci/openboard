@@ -8,30 +8,53 @@ public sealed class IconPickerDialog : ContentDialog
 {
     public string? PickedIcon { get; private set; }
 
-    private static readonly string[] Icons =
+    private static readonly (string Icon, string Name)[] Icons =
     [
-        "📁", "🚀", "🎯", "💡", "🛠", "📱", "🌐", "✨", "📊", "🧪",
-        "📝", "🎨", "🏠", "⭐", "🔥", "📦", "🧭", "💼", "🎮", "📌",
+        ("📁", "folder"), ("🚀", "rocket"), ("🎯", "target"), ("💡", "idea light bulb"),
+        ("🛠", "tools"), ("📱", "phone"), ("🌐", "globe web"), ("✨", "sparkles"),
+        ("📊", "chart"), ("🧪", "science"), ("📝", "notes"), ("🎨", "art"),
+        ("🏠", "home"), ("⭐", "star"), ("🔥", "fire"), ("📦", "package"),
+        ("🧭", "compass"), ("💼", "work"), ("🎮", "game"), ("📌", "pin"),
     ];
 
     public IconPickerDialog()
     {
         Title = "Pick an icon";
         CloseButtonText = "Cancel";
+        Content = CreatePickerContent(icon => { PickedIcon = icon; Hide(); });
+    }
 
-        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single };
-        foreach (var icon in Icons)
+    internal static UIElement CreatePickerContent(Action<string> pick)
+    {
+        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, FontSize = 24 };
+        var search = new TextBox { Header = "Search icons", PlaceholderText = "Search presets" };
+        DialogChrome.StyleField(search);
+        void FilterIcons()
         {
-            grid.Items.Add(icon);
+            var query = search.Text.Trim();
+            grid.Items.Clear();
+            foreach (var icon in Icons.Where(item => item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                grid.Items.Add(icon.Icon);
         }
+        search.TextChanged += (_, _) => FilterIcons();
+        FilterIcons();
 
         grid.ItemClick += (_, args) =>
         {
             if (args.ClickedItem is string picked)
             {
-                PickedIcon = picked;
-                Hide();
+                pick(picked);
             }
+        };
+
+        var custom = new TextBox { Header = "Emoji", PlaceholderText = "Enter an emoji (Win + .)" };
+        DialogChrome.StyleField(custom);
+        var useCustom = new Button { Content = "Use emoji" };
+        useCustom.Click += (_, _) =>
+        {
+            var value = custom.Text.Trim();
+            if (value.Length == 0) return;
+            pick(value);
         };
 
         var clear = new Button
@@ -42,8 +65,7 @@ public sealed class IconPickerDialog : ContentDialog
         };
         clear.Click += (_, _) =>
         {
-            PickedIcon = string.Empty;
-            Hide();
+            pick(string.Empty);
         };
 
         var body = new StackPanel
@@ -51,12 +73,15 @@ public sealed class IconPickerDialog : ContentDialog
             Spacing = 10,
             Children =
             {
-                DialogChrome.Hint("Optional emoji shown for this space."),
+                DialogChrome.Hint("Choose an emoji, or use the Windows emoji picker for more."),
+                DialogChrome.EnsureLabeled(search),
                 grid,
+                DialogChrome.EnsureLabeled(custom),
+                useCustom,
                 clear,
             },
         };
 
-        Content = DialogChrome.Panel(body);
+        return DialogChrome.Scroll(DialogChrome.Panel(body), 420);
     }
 }

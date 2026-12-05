@@ -290,10 +290,27 @@ public static class StoreClient
             }
         }));
 
-    public static BoardSnapshot CreateTask(string storePath, string laneId, string title) =>
+    public static BoardSnapshot CreateTask(string storePath, string laneId, string title, bool atTop = true) =>
         WithTwo(laneId, title, (lane, titleUtf8) =>
             DeserializeBoard(Invoke(storePath, path =>
-                NativeMethods.openboard_create_task(path, lane, titleUtf8))));
+                NativeMethods.openboard_create_task_at(path, lane, titleUtf8, atTop))));
+
+    public static TaskSummary CreateTaskWithFields(string storePath, string projectId, string laneId, SaveTaskRequest request, bool atTop)
+    {
+        var payload = JsonSerializer.Serialize(request, StoreJsonContext.Default.SaveTaskRequest);
+        NativeUtf8.Pin(projectId, out var projectHandle);
+        NativeUtf8.Pin(laneId, out var laneHandle);
+        NativeUtf8.Pin(payload, out var payloadHandle);
+        try
+        {
+            var json = Invoke(storePath, path => NativeMethods.openboard_create_task_json(path,
+                projectHandle.AddrOfPinnedObject(), laneHandle.AddrOfPinnedObject(), payloadHandle.AddrOfPinnedObject(), atTop));
+            ThrowIfError(json);
+            return JsonSerializer.Deserialize(json, StoreJsonContext.Default.TaskSummary)
+                ?? throw new InvalidOperationException("The created work item could not be read.");
+        }
+        finally { payloadHandle.Free(); laneHandle.Free(); projectHandle.Free(); }
+    }
 
     public static BoardSnapshot MoveTask(string storePath, string taskId, string laneId, uint index) =>
         WithTwo(taskId, laneId, (task, lane) =>

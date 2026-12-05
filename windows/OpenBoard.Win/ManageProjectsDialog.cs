@@ -18,17 +18,16 @@ public sealed class ManageProjectsDialog : ContentDialog
         _storePath = storePath;
         Title = "Manage spaces";
         CloseButtonText = "Done";
-        MinHeight = 480;
 
         _activeList = new ListView
         {
-            MinHeight = 200,
+            MinHeight = 120,
             SelectionMode = ListViewSelectionMode.Single,
             DisplayMemberPath = nameof(ProjectSummary.Name),
         };
         _archivedList = new ListView
         {
-            MinHeight = 120,
+            MinHeight = 90,
             SelectionMode = ListViewSelectionMode.Single,
             DisplayMemberPath = nameof(ProjectSummary.Name),
         };
@@ -37,6 +36,17 @@ public sealed class ManageProjectsDialog : ContentDialog
         var moveDown = new Button { Content = "Move down" };
         var archive = new Button { Content = "Archive" };
         var restore = new Button { Content = "Restore" };
+        void UpdateButtons()
+        {
+            var index = _activeList.SelectedIndex;
+            moveUp.IsEnabled = index > 0;
+            moveDown.IsEnabled = index >= 0 && index < _activeList.Items.Count - 1;
+            archive.IsEnabled = index >= 0;
+            restore.IsEnabled = _archivedList.SelectedIndex >= 0;
+        }
+        _activeList.SelectionChanged += (_, _) => UpdateButtons();
+        _archivedList.SelectionChanged += (_, _) => UpdateButtons();
+        UpdateButtons();
         moveUp.Click += async (_, _) => await MoveSelectedAsync(_activeList, -1);
         moveDown.Click += async (_, _) => await MoveSelectedAsync(_activeList, 1);
         archive.Click += async (_, _) => await ArchiveSelectedAsync();

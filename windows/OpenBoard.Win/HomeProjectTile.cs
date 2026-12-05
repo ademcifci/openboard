@@ -11,7 +11,7 @@ public sealed class HomeProjectTile
         Name = name;
         Summary = summary;
         DonePercent = donePercent;
-        Icon = icon ?? string.Empty;
+        Icon = string.IsNullOrEmpty(icon) ? string.Empty : ProjectGlyph.Text(icon);
     }
 
     public string Id { get; }

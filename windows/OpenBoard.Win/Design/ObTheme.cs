@@ -56,25 +56,25 @@ public static class ObTheme
     public static Color SidebarTextSecondary(bool darkSidebar) =>
         darkSidebar ? Color.FromArgb(220, 241, 238, 251) : Color.FromArgb(215, 42, 35, 64);
 
-    public static Color SidebarGlassFill(bool darkSidebar, bool selected) =>
+    public static Color SidebarTintFill(bool darkSidebar, bool selected) =>
         selected
             ? (darkSidebar ? Color.FromArgb(36, 255, 255, 255) : Color.FromArgb(128, 255, 255, 255))
             : (darkSidebar ? Color.FromArgb(18, 255, 255, 255) : Color.FromArgb(51, 255, 255, 255));
 
-    public static Color SidebarGlassStroke(bool darkSidebar) =>
+    public static Color SidebarTintStroke(bool darkSidebar) =>
         darkSidebar ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(96, 255, 255, 255);
 
-    public static Color SidebarGlassFillHover(bool darkSidebar) =>
+    public static Color SidebarTintFillHover(bool darkSidebar) =>
         darkSidebar ? Color.FromArgb(42, 255, 255, 255) : Color.FromArgb(96, 255, 255, 255);
 
-    public static Color SidebarGlassFillPressed(bool darkSidebar) =>
+    public static Color SidebarTintFillPressed(bool darkSidebar) =>
         darkSidebar ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255);
 
     public static Color ControlHover(ElementTheme theme) =>
-        IsDark(theme) ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0);
+        IsDark(theme) ? Color.FromArgb(52, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0);
 
     public static Color ControlPressed(ElementTheme theme) =>
-        IsDark(theme) ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0);
+        IsDark(theme) ? Color.FromArgb(76, 255, 255, 255) : Color.FromArgb(48, 0, 0, 0);
 
     private static bool IsSystemDark() => WindowAppearance.SystemIsDark();
 

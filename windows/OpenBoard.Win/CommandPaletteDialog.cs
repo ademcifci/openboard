@@ -14,6 +14,7 @@ public sealed class CommandPaletteDialog : ContentDialog
     private readonly bool _onBoard;
     private readonly TextBox _queryBox;
     private readonly ListView _results;
+    private readonly TextBlock _status;
     private readonly DispatcherTimer _debounce;
 
     public PaletteSelection? Selection { get; private set; }
@@ -30,8 +31,8 @@ public sealed class CommandPaletteDialog : ContentDialog
         {
             PlaceholderText = "Search tasks, projects, or type a command…",
             FontSize = 14,
-            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
         };
+        DialogChrome.StyleField(_queryBox);
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         _debounce.Tick += async (_, _) =>
         {
@@ -48,7 +49,7 @@ public sealed class CommandPaletteDialog : ContentDialog
 
         _results = new ListView
         {
-            MinHeight = 360,
+            MinHeight = 220,
             SelectionMode = ListViewSelectionMode.Single,
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
@@ -58,8 +59,9 @@ public sealed class CommandPaletteDialog : ContentDialog
         _results.ContainerContentChanging += OnResultContainerChanging;
         _results.DoubleTapped += async (_, _) => await ConfirmAsync();
         _results.KeyDown += OnResultsKeyDown;
+        _status = DialogChrome.Hint(string.Empty);
 
-        Content = new StackPanel
+        Content = DialogChrome.Scroll(new StackPanel
         {
             Spacing = 12,
             Children =
@@ -67,9 +69,10 @@ public sealed class CommandPaletteDialog : ContentDialog
                 DialogChrome.Hint(
                     "Words in any order — tasks, modules, and commands. Ctrl+K anytime."),
                 _queryBox,
+                _status,
                 _results,
             },
-        };
+        }, 520);
 
         PrimaryButtonClick += async (_, args) =>
         {
@@ -193,10 +196,26 @@ public sealed class CommandPaletteDialog : ContentDialog
             }
         }
 
-        if (query.Length >= 2)
+        if (query.Length > 0)
         {
-            var snapshot = await Task.Run(() => StoreClient.Search(_storePath, query));
-            var keys = snapshot.Projects.ToDictionary(project => project.Id, project => project.Key);
+            (SearchSnapshot Snapshot, IReadOnlyList<ProjectSummary> Projects) result;
+            try
+            {
+                result = await Task.Run(() => (
+                    StoreClient.Search(_storePath, query),
+                    StoreClient.LoadProjects(_storePath)));
+            }
+            catch (Exception error)
+            {
+                if (_queryBox.Text.Trim() == query)
+                {
+                    _results.ItemsSource = null;
+                    _status.Text = $"Search failed: {error.Message}";
+                }
+                return;
+            }
+            var snapshot = result.Snapshot;
+            var keys = result.Projects.ToDictionary(project => project.Id, project => project.Key);
             foreach (var project in snapshot.Projects)
             {
                 rows.Add(new PaletteRow(
@@ -207,18 +226,23 @@ public sealed class CommandPaletteDialog : ContentDialog
 
             foreach (var task in snapshot.Tasks)
             {
-                var key = keys.TryGetValue(task.ProjectId, out var projectKey)
-                    ? projectKey
-                    : snapshot.Projects.FirstOrDefault(project => project.Id == task.ProjectId)?.Key ?? "???";
+                var key = keys.GetValueOrDefault(task.ProjectId, "???");
                 rows.Add(new PaletteRow(
                     $"{key}-{task.Number}  {task.Title}",
                     "Task",
                     new PaletteSelection.Search(task.ProjectId, task.Id)));
             }
+            foreach (var module in snapshot.Modules)
+            {
+                var key = keys.GetValueOrDefault(module.ProjectId, "???");
+                rows.Add(new PaletteRow($"{module.Name}  ·  {key}", "Module", new PaletteSelection.Module(module.ProjectId, module.Id)));
+            }
         }
 
         await UiThread.InvokeAsync(_queryBox.DispatcherQueue, () =>
         {
+            if (_queryBox.Text.Trim() != query) return;
+            _status.Text = string.Empty;
             var prior = _results.SelectedItem as PaletteRow;
             _results.ItemsSource = rows;
             if (rows.Count == 0)
@@ -253,6 +277,7 @@ public abstract record PaletteSelection
 {
     public sealed record Command(string Id) : PaletteSelection;
     public sealed record Search(string ProjectId, string? TaskId) : PaletteSelection;
+    public sealed record Module(string ProjectId, string ModuleId) : PaletteSelection;
 }
 
 public sealed record SearchHit(string Label, string Kind, string ProjectId, string? TaskId);

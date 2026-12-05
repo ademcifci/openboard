@@ -20,6 +20,7 @@ public sealed partial class BoardPage : Page, IContentPage
     private long _lastDataVersion = -1;
     private double _laneWidth = BoardMetrics.LaneWidth;
     private BoardFilterKind _filterKind = BoardFilterKind.All;
+    private string? _filterValue;
     private bool _listView;
     private ElementTheme _pageTheme = ElementTheme.Light;
     internal ElementTheme BoardChromeTheme => _pageTheme;
@@ -30,7 +31,8 @@ public sealed partial class BoardPage : Page, IContentPage
     {
         All,
         HideDone,
-        HighPriority,
+        Priority,
+        Kind,
         DueSoon,
     }
 
@@ -110,16 +112,19 @@ public sealed partial class BoardPage : Page, IContentPage
         _filterKind = session.BoardFilter switch
         {
             "hide-done" => BoardFilterKind.HideDone,
-            "high" => BoardFilterKind.HighPriority,
+            "priority:none" or "priority:low" or "priority:medium" or "priority:high" or "priority:urgent" => BoardFilterKind.Priority,
+            "kind:task" or "kind:bug" or "kind:feature" or "kind:improvement" => BoardFilterKind.Kind,
             "due" => BoardFilterKind.DueSoon,
             _ => BoardFilterKind.All,
         };
+        var separator = session.BoardFilter.IndexOf(':');
+        _filterValue = separator >= 0 ? session.BoardFilter[(separator + 1)..] : null;
         _moduleFilterId = session.ModuleFilterId;
-        _labelFilterId = session.LabelFilterId;
+        _labelFilterIds = session.LabelFilterIds.ToHashSet();
     }
 
     private string? _moduleFilterId;
-    private string? _labelFilterId;
+    private HashSet<string> _labelFilterIds = [];
     private readonly List<TaskSummary> _visibleTaskOrder = [];
 
     private void OnSessionSelectionChanged()
@@ -163,30 +168,6 @@ public sealed partial class BoardPage : Page, IContentPage
         };
         KeyboardAccelerators.Add(markDone);
 
-        var laneRight = new KeyboardAccelerator
-        {
-            Key = VirtualKey.Right,
-            Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu,
-        };
-        laneRight.Invoked += (_, _) =>
-        {
-            _ = NudgeSelectedTaskLaneAsync(1);
-            return;
-        };
-        KeyboardAccelerators.Add(laneRight);
-
-        var laneLeft = new KeyboardAccelerator
-        {
-            Key = VirtualKey.Left,
-            Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu,
-        };
-        laneLeft.Invoked += (_, _) =>
-        {
-            _ = NudgeSelectedTaskLaneAsync(-1);
-            return;
-        };
-        KeyboardAccelerators.Add(laneLeft);
-
         var taskNext = new KeyboardAccelerator
         {
             Key = VirtualKey.J,
@@ -201,8 +182,8 @@ public sealed partial class BoardPage : Page, IContentPage
 
         var taskPrev = new KeyboardAccelerator
         {
-            Key = VirtualKey.K,
-            Modifiers = VirtualKeyModifiers.Control,
+            Key = VirtualKey.J,
+            Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
         };
         taskPrev.Invoked += (_, _) =>
         {
@@ -261,49 +242,6 @@ public sealed partial class BoardPage : Page, IContentPage
             {
                 _visibleTaskOrder.Add(task);
             }
-        }
-    }
-
-    private async Task NudgeSelectedTaskLaneAsync(int delta)
-    {
-        if (_args is null || _selectedTask is null || _board is null)
-        {
-            return;
-        }
-
-        var lanes = _board.Lanes.OrderBy(lane => lane.SortOrder).ToList();
-        var index = lanes.FindIndex(lane => lane.Id == _selectedTask.LaneId);
-        if (index < 0)
-        {
-            return;
-        }
-
-        var target = index + delta;
-        if (target < 0 || target >= lanes.Count)
-        {
-            return;
-        }
-
-        var laneId = lanes[target].Id;
-        var taskId = _selectedTask.Id;
-        try
-        {
-            BeginStoreMutation();
-            var snapshot = await Task.Run(() =>
-                StoreClient.MoveTask(_args.StorePath, taskId, laneId, 0));
-            await UiThread.InvokeAsync(DispatcherQueue, () =>
-            {
-                ApplyBoard(snapshot, reselect: true);
-                ShowBoardStatus("Moved lane.", error: false);
-            });
-        }
-        catch (Exception error)
-        {
-            ShowBoardStatus(error.Message, error: true);
-        }
-        finally
-        {
-            EndStoreMutation();
         }
     }
 
@@ -456,7 +394,12 @@ public sealed partial class BoardPage : Page, IContentPage
         }
     }
 
-    private void ResetFilterToAll() => _filterKind = BoardFilterKind.All;
+    private void ResetFilterToAll()
+    {
+        _filterKind = BoardFilterKind.All;
+        _filterValue = null;
+        Shell?.Session.SetBoardDisplay(_listView, "all");
+    }
 
     private async Task CreateTaskInLaneAsync(string laneId, string title, bool clearComposer = false, TextBox? laneComposer = null)
     {
@@ -476,14 +419,14 @@ public sealed partial class BoardPage : Page, IContentPage
         try
         {
             var snapshot = await Task.Run(() =>
-                StoreClient.CreateTask(_args.StorePath, laneId, trimmed));
+                StoreClient.CreateTask(_args.StorePath, laneId, trimmed, AppPreferences.NewTasksAtTop));
             await UiThread.InvokeAsync(DispatcherQueue, () =>
             {
                 ResetFilterToAll();
                 ApplyBoard(snapshot, reselect: false);
                 var created = snapshot.Tasks
                     .Where(task => task.LaneId == laneId)
-                    .OrderBy(task => task.SortOrder)
+                    .OrderByDescending(task => task.Number)
                     .FirstOrDefault();
                 if (created is not null)
                 {
@@ -576,6 +519,8 @@ public sealed partial class BoardPage : Page, IContentPage
                 CornerRadius = new CornerRadius(14),
                 Foreground = TryBrush("OpenBoardMutedBrush"),
             };
+            ToolTipService.SetToolTip(menuButton, "Lane actions");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(menuButton, "Lane actions");
             headerActions.Children.Add(menuButton);
             Grid.SetColumn(headerActions, 1);
             header.Children.Add(headerActions);
@@ -657,13 +602,13 @@ public sealed partial class BoardPage : Page, IContentPage
         var nameBox = new TextBox
         {
             PlaceholderText = "Name",
-            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
         };
+        DialogChrome.StyleField(nameBox);
         var statusBox = new ComboBox
         {
-            Style = (Style)Application.Current.Resources["OpenBoardFieldComboStyle"],
             Header = "Type",
         };
+        DialogChrome.StyleCombo(statusBox);
         foreach (var value in new[] { ("To do", "todo"), ("In progress", "doing"), ("Done", "done") })
         {
             statusBox.Items.Add(new ComboBoxItem { Content = value.Item1, Tag = value.Item2 });
@@ -906,10 +851,12 @@ public sealed partial class BoardPage : Page, IContentPage
         }
 
         var box = new TextBox { Text = lane.Name };
+        DialogChrome.StyleField(box);
+        box.Header = "Lane name";
         var dialog = new ContentDialog
         {
             Title = "Rename lane",
-            Content = box,
+            Content = DialogChrome.EnsureLabeled(box),
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
@@ -944,7 +891,9 @@ public sealed partial class BoardPage : Page, IContentPage
         }
     }
 
-    private void SelectTask(TaskSummary task)
+    internal string? SelectedTaskId => _selectedTask?.Id;
+
+    internal void SelectTask(TaskSummary task)
     {
         _selectedTask = task;
         _highlightedTaskId = task.Id;
@@ -963,6 +912,11 @@ public sealed partial class BoardPage : Page, IContentPage
 
     private async Task MarkSelectedDoneAsync()
     {
+        if (Shell?.Session.InspectorHasUnsavedChanges == true)
+        {
+            ShowBoardStatus("Save or correct the work item before marking it done.", error: true);
+            return;
+        }
         if (_args is null || _selectedTask is null)
         {
             return;
@@ -1127,9 +1081,10 @@ public sealed partial class BoardPage : Page, IContentPage
         IEnumerable<TaskSummary> tasks = _filterKind switch
         {
             BoardFilterKind.HideDone => board.Tasks.Where(task => !doneLanes.Contains(task.LaneId)),
-            BoardFilterKind.HighPriority => board.Tasks.Where(task =>
-                task.Priority.Equals("high", StringComparison.OrdinalIgnoreCase)
-                || task.Priority.Equals("urgent", StringComparison.OrdinalIgnoreCase)),
+            BoardFilterKind.Priority => board.Tasks.Where(task =>
+                task.Priority.Equals(_filterValue, StringComparison.OrdinalIgnoreCase)),
+            BoardFilterKind.Kind => board.Tasks.Where(task =>
+                task.Kind.Equals(_filterValue, StringComparison.OrdinalIgnoreCase)),
             BoardFilterKind.DueSoon => board.Tasks.Where(IsDueWithinWeek),
             _ => board.Tasks,
         };
@@ -1138,9 +1093,9 @@ public sealed partial class BoardPage : Page, IContentPage
             tasks = tasks.Where(task => task.ModuleId == _moduleFilterId);
         }
 
-        if (!string.IsNullOrEmpty(_labelFilterId))
+        if (_labelFilterIds.Count > 0)
         {
-            tasks = tasks.Where(task => task.LabelIds.Contains(_labelFilterId));
+            tasks = tasks.Where(task => task.LabelIds.Any(id => _labelFilterIds.Contains(id)));
         }
 
         return tasks.Where(task => PassesDoneWindow(board, task));
@@ -1231,7 +1186,7 @@ public sealed partial class BoardPage : Page, IContentPage
 
         RebuildVisibleTaskOrder(board);
 
-        var scoped = !string.IsNullOrEmpty(_moduleFilterId) || !string.IsNullOrEmpty(_labelFilterId);
+        var scoped = !string.IsNullOrEmpty(_moduleFilterId) || _labelFilterIds.Count > 0;
         if (scoped)
         {
             ShowBoardStatus(
@@ -1268,7 +1223,7 @@ public sealed partial class BoardPage : Page, IContentPage
 
         var filtered = _filterKind != BoardFilterKind.All
             || !string.IsNullOrEmpty(_moduleFilterId)
-            || !string.IsNullOrEmpty(_labelFilterId);
+            || _labelFilterIds.Count > 0;
         EmptyStateTitle.Text = filtered ? "No tasks match" : "Nothing in view";
         EmptyStateMessage.Text = filtered
             ? "Try a different filter or clear the module/label scope."
@@ -1373,9 +1328,9 @@ public sealed partial class BoardPage : Page, IContentPage
             return;
         }
 
-        if (!string.IsNullOrEmpty(_labelFilterId) && _projectContext is not null)
+        if (_labelFilterIds.Count > 0 && _projectContext is not null)
         {
-            var name = _projectContext.Labels.FirstOrDefault(l => l.Id == _labelFilterId)?.Name ?? "label";
+            var name = $"{_labelFilterIds.Count} labels";
             ScopeBannerText.Text = visibleCount == 0
                 ? $"Label · {name}"
                 : $"Label · {name} · {visibleCount} task{(visibleCount == 1 ? "" : "s")}";
@@ -1391,7 +1346,7 @@ public sealed partial class BoardPage : Page, IContentPage
         Shell?.Session.ClearBoardScope();
         _ = Shell?.ReloadSidebarPinsAsync();
         _moduleFilterId = null;
-        _labelFilterId = null;
+        _labelFilterIds.Clear();
         if (_board is not null)
         {
             RenderBoardView(_board);

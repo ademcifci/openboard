@@ -19,14 +19,14 @@ public sealed class SidebarProjectRow
         Id = id;
         Key = key;
         Name = name;
-        Icon = icon;
+        Icon = string.IsNullOrEmpty(icon) ? string.Empty : ProjectGlyph.Text(icon);
         DotBrush = dotBrush;
         IsActive = isActive;
         RowBackground = new SolidColorBrush(isActive
-            ? ObTheme.SidebarGlassFill(darkSidebar, selected: true)
-            : ObTheme.SidebarGlassFill(darkSidebar, selected: false));
+            ? ObTheme.SidebarTintFill(darkSidebar, selected: true)
+            : ObTheme.SidebarTintFill(darkSidebar, selected: false));
         RowBorder = new SolidColorBrush(isActive
-            ? ObTheme.SidebarGlassStroke(darkSidebar)
+            ? ObTheme.SidebarTintStroke(darkSidebar)
             : Color.FromArgb(darkSidebar ? (byte)40 : (byte)60, 255, 255, 255));
         NameOpacity = isActive ? 1.0 : 0.88;
     }

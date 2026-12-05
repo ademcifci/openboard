@@ -1,7 +1,10 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using OpenBoard.Core;
 using OpenBoard_Win.Design;
+using Windows.UI;
 
 namespace OpenBoard_Win;
 
@@ -23,6 +26,7 @@ public sealed class ThemeEditorDialog : ContentDialog
     private readonly TextBox _color2;
     private readonly TextBox _color3;
     private readonly StackPanel _presetRow;
+    private readonly ComboBox _sidebarMode;
 
     public ThemeEditorDialog(string storePath, ProjectSummary project)
     {
@@ -37,6 +41,13 @@ public sealed class ThemeEditorDialog : ContentDialog
         _intensitySlider.Value = project.ThemeIntensity;
         _grainSlider = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1 };
         _grainSlider.Value = project.ThemeGrain;
+
+        _sidebarMode = new ComboBox { Header = "Sidebar appearance" };
+        DialogChrome.StyleCombo(_sidebarMode);
+        _sidebarMode.Items.Add(new ComboBoxItem { Content = "Match window", Tag = "auto" });
+        _sidebarMode.Items.Add(new ComboBoxItem { Content = "Light", Tag = "light" });
+        _sidebarMode.Items.Add(new ComboBoxItem { Content = "Dark", Tag = "dark" });
+        _sidebarMode.SelectedIndex = project.ThemeMode switch { "light" => 1, "dark" => 2, _ => 0 };
 
         var colors = project.ThemeColors;
         _color1 = new TextBox { PlaceholderText = "#RRGGBB", Header = "Color 1" };
@@ -65,11 +76,16 @@ public sealed class ThemeEditorDialog : ContentDialog
         {
             var button = new Button
             {
-                Content = "●",
-                FontSize = 18,
+                Content = PresetSwatch(preset),
                 Tag = preset,
+                Width = 48,
+                Height = 40,
+                Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(8),
+                Style = (Style)Application.Current.Resources["BoardToolbarButtonStyle"],
             };
+            ToolTipService.SetToolTip(button, "Apply color preset");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Apply color preset");
             button.Click += (_, _) => ApplyPreset((string[])button.Tag!);
             _presetRow.Children.Add(button);
         }
@@ -109,19 +125,23 @@ public sealed class ThemeEditorDialog : ContentDialog
         }
 
         _intensitySlider.ValueChanged += (_, _) => Preview();
+        _sidebarMode.SelectionChanged += (_, _) => Preview();
         _grainSlider.ValueChanged += (_, _) => Preview();
         _color1.TextChanged += (_, _) => Preview();
         _color2.TextChanged += (_, _) => Preview();
         _color3.TextChanged += (_, _) => Preview();
 
+        var saveError = new InfoBar { Severity = InfoBarSeverity.Error, IsOpen = false, IsClosable = true };
         var body = new StackPanel
         {
             Spacing = 12,
             Children =
             {
+                saveError,
                 DialogChrome.Section("Window"),
                 DialogChrome.EnsureLabeled(appearanceBox),
                 DialogChrome.Section("Sidebar"),
+                DialogChrome.EnsureLabeled(_sidebarMode),
                 DialogChrome.Hint("Tint the sidebar from these colors."),
                 DialogChrome.Section("Presets"),
                 _presetRow,
@@ -136,6 +156,7 @@ public sealed class ThemeEditorDialog : ContentDialog
 
         PrimaryButtonClick += async (_, args) =>
         {
+            var deferral = args.GetDeferral();
             try
             {
                 await SaveAsync();
@@ -143,14 +164,13 @@ public sealed class ThemeEditorDialog : ContentDialog
             catch (Exception error)
             {
                 args.Cancel = true;
-                var alert = new ContentDialog
-                {
-                    Title = "Could not save theme",
-                    Content = error.Message,
-                    CloseButtonText = "OK",
-                    XamlRoot = XamlRoot,
-                };
-                await ShellDialogs.ShowAsync(alert);
+                saveError.Title = "Could not save theme";
+                saveError.Message = error.Message;
+                saveError.IsOpen = true;
+            }
+            finally
+            {
+                deferral.Complete();
             }
         };
 
@@ -167,6 +187,29 @@ public sealed class ThemeEditorDialog : ContentDialog
                 DialogChrome.Section(label),
                 slider,
             },
+        };
+
+    private static UIElement PresetSwatch(string[] colors) =>
+        new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 3,
+            Children =
+            {
+                SwatchDot(colors[0]),
+                SwatchDot(colors[1]),
+                SwatchDot(colors[2]),
+            },
+        };
+
+    private static Ellipse SwatchDot(string hex) =>
+        new()
+        {
+            Width = 10,
+            Height = 10,
+            Fill = new SolidColorBrush(ProjectTheme.ParseHex(hex)),
         };
 
     private void ApplyPreset(string[] colors)
@@ -187,7 +230,7 @@ public sealed class ThemeEditorDialog : ContentDialog
             Color = _project.Color,
             ThemeIntensity = (long)_intensitySlider.Value,
             ThemeGrain = (long)_grainSlider.Value,
-            ThemeMode = _project.ThemeMode,
+            ThemeMode = (_sidebarMode.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto",
             ThemeColors = GatherColors(),
         };
     }
@@ -215,6 +258,7 @@ public sealed class ThemeEditorDialog : ContentDialog
             ThemeColors = GatherColors(),
             ThemeIntensity = (long)_intensitySlider.Value,
             ThemeGrain = (long)_grainSlider.Value,
+            ThemeMode = (_sidebarMode.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto",
         };
         var projects = await Task.Run(() => StoreClient.UpdateProjectTheme(_storePath, request));
         var saved = projects.FirstOrDefault(project => project.Id == _project.Id) ?? _project;

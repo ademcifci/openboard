@@ -17,7 +17,7 @@ public sealed class ProjectPickerDialog : ContentDialog
 
         var list = new ListView
         {
-            MinHeight = 360,
+            MinHeight = 220,
             SelectionMode = ListViewSelectionMode.Single,
             ItemsSource = projects,
             DisplayMemberPath = nameof(ProjectSummary.Name),
@@ -36,7 +36,7 @@ public sealed class ProjectPickerDialog : ContentDialog
             Spacing = 10,
             Children =
             {
-                DialogChrome.Hint("Jump to a project. Ctrl+P anytime."),
+                DialogChrome.Hint("Jump to a project. Ctrl+Shift+P anytime."),
                 list,
             },
         };

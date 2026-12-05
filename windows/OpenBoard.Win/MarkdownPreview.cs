@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI.Text;
+using System.Text.RegularExpressions;
+using Windows.UI;
 
 namespace OpenBoard_Win;
 
@@ -25,7 +27,7 @@ internal static class MarkdownPreview
         var inCode = false;
         string? fenceLang = null;
         var codeLines = new List<string>();
-        foreach (var rawLine in markdown.Replace("\r\n", "\n").Split('\n'))
+        foreach (var rawLine in markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
         {
             var line = rawLine;
             if (line.StartsWith("```", StringComparison.Ordinal))
@@ -63,21 +65,12 @@ internal static class MarkdownPreview
 
     private static void AddProseLine(StackPanel host, string line)
     {
-        if (line.StartsWith("# ", StringComparison.Ordinal))
+        var heading = Regex.Match(line, @"^(#{1,6})\s+(.+)$");
+        if (heading.Success)
         {
-            host.Children.Add(Heading(line[2..].Trim(), 20, 8, 4));
-            return;
-        }
-
-        if (line.StartsWith("## ", StringComparison.Ordinal))
-        {
-            host.Children.Add(Heading(line[3..].Trim(), 17, 6, 2));
-            return;
-        }
-
-        if (line.StartsWith("### ", StringComparison.Ordinal))
-        {
-            host.Children.Add(Heading(line[4..].Trim(), 15, 4, 2));
+            var level = heading.Groups[1].Length;
+            host.Children.Add(Heading(heading.Groups[2].Value.Trim(), level switch { 1 => 20, 2 => 17, _ => 15 },
+                level == 1 ? 8 : level == 2 ? 6 : 4, level == 1 ? 4 : 2));
             return;
         }
 
@@ -92,28 +85,22 @@ internal static class MarkdownPreview
             return;
         }
 
-        if (line.StartsWith("- [ ]", StringComparison.Ordinal) || line.StartsWith("- [x]", StringComparison.Ordinal) ||
-            line.StartsWith("- [X]", StringComparison.Ordinal))
+        var list = Regex.Match(line, @"^(\s*)([-*+]|\d+[.)])\s+(.*)$");
+        if (list.Success)
         {
-            var done = line.Length > 5 && line[3] == '[' && (line[5] == 'x' || line[5] == 'X');
+            var indent = Math.Min(list.Groups[1].Length * 8, 64);
+            var marker = list.Groups[2].Value;
+            var content = list.Groups[3].Value;
+            var checkbox = Regex.Match(content, @"^\[([ xX])\](?:\s+|$)(.*)$");
+            var prefix = checkbox.Success ? (checkbox.Groups[1].Value == " " ? "☐ " : "☑ ")
+                : char.IsDigit(marker[0]) ? marker + " " : "• ";
             var block = new TextBlock
             {
-                Margin = new Thickness(0, 2, 0, 2),
+                Margin = new Thickness(indent, 2, 0, 2),
+                TextWrapping = TextWrapping.Wrap,
                 Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
             };
-            AppendInline(block, $"{(done ? "☑" : "☐")} {line[6..].Trim()}");
-            host.Children.Add(block);
-            return;
-        }
-
-        if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
-        {
-            var block = new TextBlock
-            {
-                Margin = new Thickness(0, 2, 0, 2),
-                Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
-            };
-            AppendInline(block, "• " + line[2..].Trim());
+            AppendInline(block, prefix + (checkbox.Success ? checkbox.Groups[2].Value : content));
             host.Children.Add(block);
             return;
         }
@@ -154,15 +141,19 @@ internal static class MarkdownPreview
         host.Children.Add(paragraph);
     }
 
-    private static TextBlock Heading(string text, double size, double top, double bottom) =>
-        new()
+    private static TextBlock Heading(string text, double size, double top, double bottom)
+    {
+        var heading = new TextBlock
         {
             FontSize = size,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
-            Text = text,
+            TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, top, 0, bottom),
         };
+        AppendInline(heading, text);
+        return heading;
+    }
 
     private static UIElement BuildCodeFence(string? language, IReadOnlyList<string> lines)
     {
@@ -170,14 +161,15 @@ internal static class MarkdownPreview
         var body = new StackPanel { Spacing = 2 };
         foreach (var line in lines)
         {
-            body.Children.Add(new TextBlock
+            var code = new TextBlock
             {
                 FontFamily = new FontFamily("Cascadia Mono"),
                 FontSize = 12,
-                Text = line,
                 TextWrapping = TextWrapping.NoWrap,
                 Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
-            });
+            };
+            AppendCode(code, line, language);
+            body.Children.Add(code);
         }
 
         var header = new TextBlock
@@ -221,9 +213,53 @@ internal static class MarkdownPreview
             Background = BrushOrDefault("OpenBoardComposerBrush"),
             BorderBrush = BrushOrDefault("OpenBoardDividerBrush"),
             BorderThickness = new Thickness(1),
-            Child = new StackPanel { Spacing = 6, Children = { chrome, body } },
+            Child = new StackPanel { Spacing = 6, Children = { chrome, new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollMode = ScrollMode.Auto,
+                VerticalScrollMode = ScrollMode.Disabled,
+                Content = body,
+            } } },
         };
     }
+
+    private static readonly Regex CodeTokens = new(
+        "(?<comment>//.*$|#.*$|--.*$)|(?<string>\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')|(?<number>\\b[0-9]+(?:\\.[0-9]+)?\\b)|(?<keyword>\\b(?:async|await|break|case|class|const|continue|def|else|enum|export|false|fn|for|func|function|if|impl|import|in|let|match|mod|mut|new|null|pub|return|self|static|struct|switch|throw|true|try|type|use|var|void|while)\\b)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    private static void AppendCode(TextBlock block, string line, string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language) || line.Length > 10000)
+        {
+            block.Inlines.Add(new Run { Text = line });
+            return;
+        }
+        var dark = (App.MainWindowInstance as MainWindow)?.CurrentPageChromeTheme == ElementTheme.Dark;
+        var index = 0;
+        try
+        {
+            foreach (Match match in CodeTokens.Matches(line))
+            {
+                if (match.Index > index) block.Inlines.Add(new Run { Text = line[index..match.Index] });
+                var color = match.Groups["comment"].Success ? (dark ? "#A3B6A0" : "#416E3C")
+                    : match.Groups["string"].Success ? (dark ? "#E6BA8D" : "#8D3C20")
+                    : match.Groups["number"].Success ? (dark ? "#C4A8ED" : "#7240A2")
+                    : (dark ? "#92C6F2" : "#005A9E");
+                block.Inlines.Add(new Run { Text = match.Value, Foreground = new SolidColorBrush(ParseColor(color)) });
+                index = match.Index + match.Length;
+            }
+            if (index < line.Length) block.Inlines.Add(new Run { Text = line[index..] });
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            block.Inlines.Clear();
+            block.Inlines.Add(new Run { Text = line });
+        }
+    }
+
+    private static Color ParseColor(string hex) => Color.FromArgb(255,
+        Convert.ToByte(hex.Substring(1, 2), 16), Convert.ToByte(hex.Substring(3, 2), 16),
+        Convert.ToByte(hex.Substring(5, 2), 16));
 
     private static void AppendInline(TextBlock block, string line) => AppendInlineSegment(block, line);
 
@@ -264,11 +300,19 @@ internal static class MarkdownPreview
                 {
                     var linkText = inner[..paren];
                     var url = inner[(paren + 2)..];
-                    block.Inlines.Add(new Hyperlink
+                    if (Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
                     {
-                        NavigateUri = new Uri(url, UriKind.RelativeOrAbsolute),
-                        Inlines = { new Run { Text = linkText } },
-                    });
+                        block.Inlines.Add(new Hyperlink
+                        {
+                            NavigateUri = uri,
+                            Inlines = { new Run { Text = linkText } },
+                        });
+                    }
+                    else
+                    {
+                        block.Inlines.Add(new Run { Text = segment[next..(end + 1)] });
+                    }
                     index = end + 1;
                     continue;
                 }
@@ -294,9 +338,11 @@ internal static class MarkdownPreview
             switch (kind)
             {
                 case "**":
+                case "__":
                     block.Inlines.Add(new Run { Text = innerText, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                     break;
                 case "*":
+                case "_":
                     block.Inlines.Add(new Run { Text = innerText, FontStyle = FontStyle.Italic });
                     break;
                 case "~~":
@@ -321,23 +367,19 @@ internal static class MarkdownPreview
         kind = string.Empty;
         openerLen = 0;
         var linkAt = line.IndexOf('[', index);
+        var candidates = new List<(int At, string Kind, int Len)>
+        {
+            (line.IndexOf("**", index, StringComparison.Ordinal), "**", 2),
+            (line.IndexOf("__", index, StringComparison.Ordinal), "__", 2),
+            (line.IndexOf("~~", index, StringComparison.Ordinal), "~~", 2),
+            (line.IndexOf('`', index), "`", 1),
+        };
         if (linkAt >= 0)
         {
             var closeBracket = line.IndexOf(']', linkAt + 1);
             if (closeBracket > linkAt + 1 && closeBracket + 1 < line.Length && line[closeBracket + 1] == '(')
-            {
-                kind = "link";
-                openerLen = 1;
-                return linkAt;
-            }
+                candidates.Add((linkAt, "link", 1));
         }
-
-        var candidates = new List<(int At, string Kind, int Len)>
-        {
-            (line.IndexOf("**", index, StringComparison.Ordinal), "**", 2),
-            (line.IndexOf("~~", index, StringComparison.Ordinal), "~~", 2),
-            (line.IndexOf('`', index), "`", 1),
-        };
         var italic = -1;
         for (var i = index; i < line.Length; i++)
         {
@@ -353,15 +395,25 @@ internal static class MarkdownPreview
             candidates.Add((italic, "*", 1));
         }
 
-        var best = candidates
+        for (var i = index; i < line.Length; i++)
+        {
+            if (line[i] == '_' && (i == 0 || !char.IsLetterOrDigit(line[i - 1]))
+                && i + 1 < line.Length && line[i + 1] != '_' && !char.IsWhiteSpace(line[i + 1]))
+            {
+                candidates.Add((i, "_", 1));
+                break;
+            }
+        }
+
+        var matches = candidates
             .Where(candidate => candidate.At >= 0)
             .OrderBy(candidate => candidate.At)
-            .FirstOrDefault();
-        if (best.At < 0)
+            .ToList();
+        if (matches.Count == 0)
         {
             return -1;
         }
-
+        var best = matches[0];
         kind = best.Kind;
         openerLen = best.Len;
         return best.At;

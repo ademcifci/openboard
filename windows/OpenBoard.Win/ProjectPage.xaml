@@ -15,8 +15,8 @@
             Background="{StaticResource OpenBoardComposerBrush}"
             BorderBrush="{StaticResource OpenBoardDividerBrush}"
             BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Grid x:Name="ProjectHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" SizeChanged="OnHeaderSizeChanged">
+                <Grid x:Name="ProjectBreadcrumb" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" VerticalAlignment="Center">
                     <TextBlock
                         x:Name="ProjectIconText"
                         FontSize="16"
@@ -24,20 +24,25 @@
                         VerticalAlignment="Center" />
                     <TextBlock
                         x:Name="ProjectNameText"
+                        Grid.Column="1"
                         FontSize="18"
                         FontWeight="SemiBold"
+                        TextTrimming="CharacterEllipsis"
                         Foreground="{StaticResource OpenBoardPageTextBrush}" />
                     <TextBlock
+                        Grid.Column="2"
                         Foreground="{StaticResource OpenBoardMutedBrush}"
                         Text="›"
                         VerticalAlignment="Center" />
                     <TextBlock
                         x:Name="TabNameText"
+                        Grid.Column="3"
                         FontSize="14"
                         Foreground="{StaticResource OpenBoardMutedBrush}"
                         VerticalAlignment="Center" />
-                </StackPanel>
+                </Grid>
                 <ScrollViewer
+                    x:Name="HeaderActionsScroll"
                     Grid.Column="1"
                     HorizontalScrollBarVisibility="Auto"
                     VerticalScrollBarVisibility="Disabled"

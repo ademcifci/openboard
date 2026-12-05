@@ -28,6 +28,21 @@ public sealed partial class MainPage : Page
 
     private MainWindow? Shell => App.MainWindowInstance as MainWindow;
 
+    private void OnHomeSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width <= 0) return;
+        var width = Math.Max(0, Math.Min(1120, e.NewSize.Width - 64));
+        HomeRoot.Width = width;
+        var compact = width < 650;
+        Grid.SetColumnSpan(OverdueCard, compact ? 2 : 1);
+        Grid.SetColumnSpan(DueWeekCard, compact ? 2 : 1);
+        Grid.SetColumn(DueWeekCard, compact ? 0 : 1);
+        Grid.SetRow(DueWeekCard, compact ? 1 : 0);
+        Grid.SetColumn(HomeActions, compact ? 0 : 1);
+        Grid.SetRow(HomeActions, compact ? 1 : 0);
+        HomeActions.Margin = compact ? new Thickness(0, 12, 0, 0) : new Thickness(0);
+    }
+
     internal void SyncChromeFromShell(ElementTheme windowTheme)
     {
         var pageTheme = ObTheme.PageChromeTheme(Shell?.ActiveProject, windowTheme);

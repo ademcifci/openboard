@@ -28,6 +28,8 @@
                 Height="36"
                 Padding="0"
                 Click="OnPinClick"
+                AutomationProperties.Name="Pin task"
+                ToolTipService.ToolTip="Pin task"
                 Style="{StaticResource BoardToolbarButtonStyle}">
                 <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="14" />
             </Button>
@@ -38,6 +40,8 @@
                 Height="36"
                 Padding="0"
                 Click="OnOpenEditorClick"
+                AutomationProperties.Name="Open task editor"
+                ToolTipService.ToolTip="Open task editor"
                 Style="{StaticResource BoardToolbarButtonStyle}">
                 <FontIcon Glyph="&#xE740;" FontSize="14" />
             </Button>
@@ -48,10 +52,11 @@
                 Height="36"
                 Padding="0"
                 Click="OnCloseClick"
-                Content="&#xE711;"
-                FontFamily="Segoe Fluent Icons"
-                FontSize="12"
-                Style="{StaticResource BoardToolbarButtonStyle}" />
+                AutomationProperties.Name="Close task panel"
+                ToolTipService.ToolTip="Close task panel"
+                Style="{StaticResource BoardToolbarButtonStyle}">
+                <FontIcon Glyph="&#xE711;" FontSize="12" />
+            </Button>
         </Grid>
 
         <ScrollViewer
@@ -146,14 +151,34 @@
                     <Button
                         x:Name="SaveButton"
                         Click="OnSaveClick"
-                        Content="Save"
                         Style="{StaticResource ObAccentButtonStyle}"
+                        Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon Glyph="&#xE74E;" FontSize="12" />
+                            <TextBlock Text="Save" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="ReloadTaskButton"
+                        Click="OnReloadTaskClick"
+                        Content="Reload"
+                        ToolTipService.ToolTip="Discard unsaved edits and reload this work item"
+                        Style="{StaticResource BoardToolbarButtonStyle}"
                         Visibility="Collapsed" />
                     <Button
                         Click="OnDoneClick"
-                        Content="Mark done"
-                        Style="{StaticResource BoardToolbarButtonStyle}" />
-                    <Button Click="OnArchiveClick" Content="Archive" Style="{StaticResource ObSubtleButtonStyle}" />
+                        Style="{StaticResource BoardToolbarButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon Glyph="&#xE73E;" FontSize="12" />
+                            <TextBlock Text="Mark done" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="OnArchiveClick" Style="{StaticResource ObSubtleButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <FontIcon Glyph="&#xE74D;" FontSize="12" />
+                            <TextBlock Text="Archive" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
                 <TextBlock
                     x:Name="PanelStatus"

@@ -7,11 +7,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::ProjectStore;
 use crate::error::CoreError;
 use crate::model::{Lane, Priority, TaskItem, TaskKind, TaskStatus, ThemeMode, validate_date};
 use crate::paths;
 use crate::transfer::ImportMode;
-use crate::ProjectStore;
 
 #[derive(serde::Serialize)]
 struct BoardJson {
@@ -40,6 +40,48 @@ struct SaveTaskPayload {
     label_ids: Vec<String>,
     #[serde(default)]
     move_to_lane_id: Option<String>,
+    #[serde(default)]
+    expected: Option<crate::store::TaskBaseline>,
+}
+
+/// # Safety
+/// All pointers must be valid UTF-8 strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openboard_create_task_json(
+    path: *const c_char,
+    project_id: *const c_char,
+    lane_id: *const c_char,
+    payload_json: *const c_char,
+    at_top: bool,
+) -> *mut c_char {
+    catch_store(AssertUnwindSafe(|| unsafe {
+        let (Ok(path), Ok(project_id), Ok(lane_id), Ok(payload_json)) = (
+            string_from_raw(path),
+            string_from_raw(project_id),
+            string_from_raw(lane_id),
+            string_from_raw(payload_json),
+        ) else {
+            return pass_string(r#"{"error":"invalid input"}"#);
+        };
+        let store = match open_store(&path) {
+            Ok(store) => store,
+            Err(error) => return pass_string(&format!(r#"{{"error":"{}"}}"#, escape_json(&error.to_string()))),
+        };
+        finish_result((|| {
+            let payload: SaveTaskPayload =
+                serde_json::from_str(&payload_json).map_err(|error| CoreError::invalid(error.to_string()))?;
+            let fields = crate::store::NewTaskFields {
+                title: payload.title,
+                notes: payload.notes,
+                priority: parse_priority(&payload.priority)?,
+                kind: parse_kind(&payload.kind)?,
+                module_id: payload.module_id.filter(|id| !id.is_empty()),
+                due_date: payload.due_date.filter(|date| !date.is_empty()),
+                label_ids: payload.label_ids,
+            };
+            json_string(&store.create_task_with_fields(&project_id, &lane_id, fields, at_top)?)
+        })())
+    }))
 }
 
 fn apply_save_task(
@@ -48,37 +90,22 @@ fn apply_save_task(
     task_id: &str,
     payload: SaveTaskPayload,
 ) -> Result<String, CoreError> {
-    let mut task = store
-        .tasks(project_id.to_string())?
-        .into_iter()
-        .find(|task| task.id == task_id)
-        .ok_or_else(|| CoreError::not_found(task_id))?;
-
-    task.title = payload.title;
-    task.notes = payload.notes;
-    task.priority = parse_priority(&payload.priority)?;
-    task.kind = parse_kind(&payload.kind)?;
-    task.module_id = payload.module_id.filter(|id| !id.is_empty());
-    task.due_date = match payload.due_date {
-        None => None,
-        Some(text) if text.is_empty() => None,
-        Some(text) => {
-            validate_date(&text)?;
-            Some(text)
-        }
+    let fields = crate::store::NewTaskFields {
+        title: payload.title,
+        notes: payload.notes,
+        priority: parse_priority(&payload.priority)?,
+        kind: parse_kind(&payload.kind)?,
+        module_id: payload.module_id.filter(|id| !id.is_empty()),
+        due_date: payload.due_date.filter(|date| !date.is_empty()),
+        label_ids: payload.label_ids,
     };
-
-    store.update_task(task)?;
-    store.set_task_labels(task_id.to_string(), payload.label_ids)?;
-
-    if let Some(lane_id) = payload.move_to_lane_id.filter(|id| !id.is_empty()) {
-        let tasks = store.tasks(project_id.to_string())?;
-        let current_lane = tasks.iter().find(|task| task.id == task_id).map(|task| task.lane_id.clone());
-        if current_lane.as_deref() != Some(lane_id.as_str()) {
-            let index = tasks.iter().filter(|task| task.lane_id == lane_id).count() as u32;
-            store.move_task(task_id.to_string(), lane_id, index)?;
-        }
-    }
+    store.save_task_with_fields(
+        project_id,
+        task_id,
+        fields,
+        payload.move_to_lane_id.filter(|id| !id.is_empty()),
+        payload.expected,
+    )?;
 
     board_json(store, project_id)
 }
@@ -87,10 +114,7 @@ unsafe fn string_from_raw(raw: *const c_char) -> Result<String, *mut c_char> {
     if raw.is_null() {
         return Err(std::ptr::null_mut());
     }
-    unsafe { CStr::from_ptr(raw) }
-        .to_str()
-        .map(|text| text.to_owned())
-        .map_err(|_| std::ptr::null_mut())
+    unsafe { CStr::from_ptr(raw) }.to_str().map(|text| text.to_owned()).map_err(|_| std::ptr::null_mut())
 }
 
 /// UTF-8 null-terminated buffer for the caller; free with [`openboard_string_free`].
@@ -216,13 +240,11 @@ pub extern "C" fn openboard_default_store_path() -> *mut c_char {
 /// `path` must be valid UTF-8.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openboard_projects_json(path: *const c_char) -> *mut c_char {
-    catch_store(AssertUnwindSafe(|| {
-        unsafe {
-            with_store(path, |store| {
-                let projects = store.projects(false)?;
-                json_string(&projects)
-            })
-        }
+    catch_store(AssertUnwindSafe(|| unsafe {
+        with_store(path, |store| {
+            let projects = store.projects(false)?;
+            json_string(&projects)
+        })
     }))
 }
 
@@ -250,7 +272,23 @@ pub unsafe extern "C" fn openboard_board_json(path: *const c_char, project_id: *
 /// # Safety
 /// Pointers must be valid UTF-8.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openboard_create_task(path: *const c_char, lane_id: *const c_char, title: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn openboard_create_task(
+    path: *const c_char,
+    lane_id: *const c_char,
+    title: *const c_char,
+) -> *mut c_char {
+    unsafe { openboard_create_task_at(path, lane_id, title, true) }
+}
+
+/// # Safety
+/// Pointers must be valid UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openboard_create_task_at(
+    path: *const c_char,
+    lane_id: *const c_char,
+    title: *const c_char,
+    at_top: bool,
+) -> *mut c_char {
     catch_store(AssertUnwindSafe(|| unsafe {
         let Ok(path_text) = string_from_raw(path) else {
             return pass_string(r#"{"error":"invalid path"}"#);
@@ -266,7 +304,7 @@ pub unsafe extern "C" fn openboard_create_task(path: *const c_char, lane_id: *co
             Err(error) => return pass_string(&format!(r#"{{"error":"{}"}}"#, escape_json(&error.to_string()))),
         };
         let out = finish_result((|| {
-            let task = store.create_task(lane_id, title, true)?;
+            let task = store.create_task(lane_id, title, at_top)?;
             board_json(&store, &task.project_id)
         })());
         drop(store);
@@ -372,19 +410,13 @@ fn parse_status(status: &str) -> Result<TaskStatus, CoreError> {
 
 fn parse_priority(text: &str) -> Result<Priority, CoreError> {
     let text = text.trim().to_lowercase();
-    let text = if text.is_empty() || text == "no priority" {
-        "none".to_string()
-    } else {
-        text
-    };
-    Priority::parse(&text)
-        .ok_or_else(|| CoreError::invalid("priority must be none, low, medium, high, or urgent"))
+    let text = if text.is_empty() || text == "no priority" { "none".to_string() } else { text };
+    Priority::parse(&text).ok_or_else(|| CoreError::invalid("priority must be none, low, medium, high, or urgent"))
 }
 
 fn parse_kind(text: &str) -> Result<TaskKind, CoreError> {
     let text = text.trim().to_lowercase();
-    TaskKind::parse(&text)
-        .ok_or_else(|| CoreError::invalid("type must be task, bug, feature, or improvement"))
+    TaskKind::parse(&text).ok_or_else(|| CoreError::invalid("type must be task, bug, feature, or improvement"))
 }
 
 /// `null` means leave unchanged; valid UTF-8 means set (empty clears optional strings).
@@ -420,15 +452,17 @@ pub unsafe extern "C" fn openboard_search_json(path: *const c_char, query: *cons
 /// Pointers must be valid UTF-8.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openboard_export_json(path: *const c_char) -> *mut c_char {
-    catch_store(AssertUnwindSafe(|| unsafe {
-        with_store(path, |store| store.export_json())
-    }))
+    catch_store(AssertUnwindSafe(|| unsafe { with_store(path, |store| store.export_json()) }))
 }
 
 /// # Safety
 /// Pointers must be valid UTF-8. `mode` is `merge` or `replace`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openboard_import_json(path: *const c_char, json: *const c_char, mode: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn openboard_import_json(
+    path: *const c_char,
+    json: *const c_char,
+    mode: *const c_char,
+) -> *mut c_char {
     catch_store(AssertUnwindSafe(|| unsafe {
         let Ok(path_text) = string_from_raw(path) else {
             return pass_string(r#"{"error":"invalid path"}"#);
@@ -455,7 +489,11 @@ pub unsafe extern "C" fn openboard_import_json(path: *const c_char, json: *const
 /// # Safety
 /// Pointers must be valid UTF-8.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openboard_archive_task(path: *const c_char, project_id: *const c_char, task_id: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn openboard_archive_task(
+    path: *const c_char,
+    project_id: *const c_char,
+    task_id: *const c_char,
+) -> *mut c_char {
     catch_store(AssertUnwindSafe(|| unsafe {
         let Ok(path_text) = string_from_raw(path) else {
             return pass_string(r#"{"error":"invalid path"}"#);
@@ -537,8 +575,8 @@ pub unsafe extern "C" fn openboard_save_task_json(
             Err(error) => return pass_string(&format!(r#"{{"error":"{}"}}"#, escape_json(&error.to_string()))),
         };
         let out = finish_result((|| {
-            let payload: SaveTaskPayload = serde_json::from_str(&payload_json)
-                .map_err(|error| CoreError::invalid(error.to_string()))?;
+            let payload: SaveTaskPayload =
+                serde_json::from_str(&payload_json).map_err(|error| CoreError::invalid(error.to_string()))?;
             apply_save_task(&store, &project_id, &task_id, payload)
         })());
         drop(store);
@@ -561,7 +599,11 @@ pub unsafe extern "C" fn openboard_archived_tasks_json(path: *const c_char, proj
 /// # Safety
 /// Pointers must be valid UTF-8.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openboard_restore_task(path: *const c_char, project_id: *const c_char, task_id: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn openboard_restore_task(
+    path: *const c_char,
+    project_id: *const c_char,
+    task_id: *const c_char,
+) -> *mut c_char {
     catch_store(AssertUnwindSafe(|| unsafe {
         let Ok(path_text) = string_from_raw(path) else {
             return pass_string(r#"{"error":"invalid path"}"#);
@@ -591,10 +633,8 @@ pub unsafe extern "C" fn openboard_restore_task(path: *const c_char, project_id:
 pub unsafe extern "C" fn openboard_project_context_json(path: *const c_char, project_id: *const c_char) -> *mut c_char {
     catch_store(AssertUnwindSafe(|| unsafe {
         with_store2(path, project_id, |store, project_id| {
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })
     }))
@@ -629,10 +669,8 @@ pub unsafe extern "C" fn openboard_create_label(
         };
         let out = finish_result((|| {
             store.create_label(project_id.clone(), name, color)?;
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })());
         drop(store);
@@ -683,10 +721,8 @@ pub unsafe extern "C" fn openboard_update_label(
                 project_id: existing.project_id,
                 sort_order: existing.sort_order,
             })?;
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })());
         drop(store);
@@ -718,10 +754,8 @@ pub unsafe extern "C" fn openboard_delete_label(
         };
         let out = finish_result((|| {
             store.delete_label(label_id)?;
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })());
         drop(store);
@@ -758,10 +792,8 @@ pub unsafe extern "C" fn openboard_create_module(
         };
         let out = finish_result((|| {
             store.create_module(project_id.clone(), name, description)?;
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })());
         drop(store);
@@ -813,10 +845,8 @@ pub unsafe extern "C" fn openboard_update_module(
                 project_id: existing.project_id,
                 sort_order: existing.sort_order,
             })?;
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })());
         drop(store);
@@ -848,10 +878,8 @@ pub unsafe extern "C" fn openboard_delete_module(
         };
         let out = finish_result((|| {
             store.delete_module(module_id)?;
-            let context = ProjectContextJson {
-                labels: store.labels(project_id.clone())?,
-                modules: store.modules(project_id)?,
-            };
+            let context =
+                ProjectContextJson { labels: store.labels(project_id.clone())?, modules: store.modules(project_id)? };
             json_string(&context)
         })());
         drop(store);
@@ -931,8 +959,8 @@ pub unsafe extern "C" fn openboard_set_task_labels(
             Err(error) => return pass_string(&format!(r#"{{"error":"{}"}}"#, escape_json(&error.to_string()))),
         };
         let out = finish_result((|| {
-            let label_ids: Vec<String> = serde_json::from_str(&label_ids_json)
-                .map_err(|error| CoreError::invalid(error.to_string()))?;
+            let label_ids: Vec<String> =
+                serde_json::from_str(&label_ids_json).map_err(|error| CoreError::invalid(error.to_string()))?;
             store.set_task_labels(task_id, label_ids)?;
             board_json(&store, &project_id)
         })());
@@ -1019,7 +1047,7 @@ pub unsafe extern "C" fn openboard_update_task_fields(
 struct ProjectThemePatch {
     project_id: String,
     #[serde(default)]
-    theme_colors: Vec<String>,
+    theme_colors: Option<Vec<String>>,
     #[serde(default)]
     theme_intensity: Option<i64>,
     #[serde(default)]
@@ -1073,8 +1101,8 @@ pub unsafe extern "C" fn openboard_update_project_json(path: *const c_char, json
                 .into_iter()
                 .find(|project| project.id == patch.project_id)
                 .ok_or_else(|| CoreError::not_found(&patch.project_id))?;
-            if !patch.theme_colors.is_empty() {
-                project.theme_colors = patch.theme_colors;
+            if let Some(colors) = patch.theme_colors {
+                project.theme_colors = colors;
             }
             if let Some(intensity) = patch.theme_intensity {
                 project.theme_intensity = intensity;
@@ -1434,7 +1462,11 @@ pub unsafe extern "C" fn openboard_set_project_archived(
 /// # Safety
 /// Pointers must be valid UTF-8.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openboard_move_project(path: *const c_char, project_id: *const c_char, index: u32) -> *mut c_char {
+pub unsafe extern "C" fn openboard_move_project(
+    path: *const c_char,
+    project_id: *const c_char,
+    index: u32,
+) -> *mut c_char {
     catch_store(AssertUnwindSafe(|| unsafe {
         let Ok(path_text) = string_from_raw(path) else {
             return pass_string(r#"{"error":"invalid path"}"#);
@@ -1498,7 +1530,7 @@ mod tests {
     use super::*;
 
     fn temp_store() -> (std::path::PathBuf, CString) {
-        let dir = std::env::temp_dir().join(format!("openboard-ffi-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openboard-ffi-{}", crate::db::new_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let store = dir.join("OpenBoard.sqlite");
@@ -1509,29 +1541,26 @@ mod tests {
     fn create_project_and_board_round_trip() {
         let (dir, path) = temp_store();
         let name = CString::new("Website").unwrap();
-        let raw = unsafe {
-            openboard_create_project(path.as_ptr() as *const c_char, name.as_ptr() as *const c_char)
-        };
-        let json = unsafe { CStr::from_ptr(raw) }.to_str().unwrap();
+        let raw = unsafe { openboard_create_project(path.as_ptr() as *const c_char, name.as_ptr() as *const c_char) };
+        let json = unsafe { CStr::from_ptr(raw) }.to_str().unwrap().to_owned();
         unsafe { openboard_string_free(raw) };
         assert!(json.contains("Website"));
 
         let projects_raw = unsafe { openboard_projects_json(path.as_ptr() as *const c_char) };
-        let projects_text = unsafe { CStr::from_ptr(projects_raw) }.to_str().unwrap();
+        let projects_text = unsafe { CStr::from_ptr(projects_raw) }.to_str().unwrap().to_owned();
         unsafe { openboard_string_free(projects_raw) };
-        let projects: Vec<serde_json::Value> = serde_json::from_str(projects_text).unwrap();
+        let projects: Vec<serde_json::Value> = serde_json::from_str(&projects_text).unwrap();
         let project_id = projects[0]["id"].as_str().unwrap();
 
         let project_id_c = CString::new(project_id).unwrap();
-        let board_raw = unsafe {
-            openboard_board_json(path.as_ptr() as *const c_char, project_id_c.as_ptr() as *const c_char)
-        };
-        let board = unsafe { CStr::from_ptr(board_raw) }.to_str().unwrap();
+        let board_raw =
+            unsafe { openboard_board_json(path.as_ptr() as *const c_char, project_id_c.as_ptr() as *const c_char) };
+        let board = unsafe { CStr::from_ptr(board_raw) }.to_str().unwrap().to_owned();
         unsafe { openboard_string_free(board_raw) };
         assert!(board.contains("lanes"));
         assert!(board.contains("Backlog"));
 
-        let board_value: serde_json::Value = serde_json::from_str(board).unwrap();
+        let board_value: serde_json::Value = serde_json::from_str(&board).unwrap();
         let lane_id = board_value["lanes"][0]["id"].as_str().unwrap();
         let title = CString::new("Ship Windows build").unwrap();
         let lane_c = CString::new(lane_id).unwrap();
@@ -1542,9 +1571,35 @@ mod tests {
                 title.as_ptr() as *const c_char,
             )
         };
-        let created = unsafe { CStr::from_ptr(after_create) }.to_str().unwrap();
+        let created = unsafe { CStr::from_ptr(after_create) }.to_str().unwrap().to_owned();
         unsafe { openboard_string_free(after_create) };
         assert!(created.contains("Ship Windows build"), "{created}");
+        for (text, at_top) in [("Bottom task", false), ("Top task", true)] {
+            let title = CString::new(text).unwrap();
+            let result = unsafe { openboard_create_task_at(path.as_ptr(), lane_c.as_ptr(), title.as_ptr(), at_top) };
+            let response = unsafe { CStr::from_ptr(result) }.to_str().unwrap().to_owned();
+            unsafe { openboard_string_free(result) };
+            assert!(!response.contains("\"error\""), "{response}");
+        }
+        let store = open_store(path.to_str().unwrap()).unwrap();
+        let mut tasks = store.tasks(project_id.to_string()).unwrap();
+        tasks.sort_by_key(|task| task.sort_order);
+        assert_eq!(
+            tasks.iter().map(|task| task.title.as_str()).collect::<Vec<_>>(),
+            ["Top task", "Ship Windows build", "Bottom task"]
+        );
+        drop(store);
+        let payload =
+            CString::new(r#"{"title":"Atomic FFI","notes":"Details","priority":"high","kind":"bug","label_ids":[]}"#)
+                .unwrap();
+        let result = unsafe {
+            openboard_create_task_json(path.as_ptr(), project_id_c.as_ptr(), lane_c.as_ptr(), payload.as_ptr(), false)
+        };
+        let result_text = unsafe { CStr::from_ptr(result) }.to_str().unwrap().to_owned();
+        unsafe { openboard_string_free(result) };
+        let task: serde_json::Value = serde_json::from_str(&result_text).unwrap();
+        assert_eq!(task["title"], "Atomic FFI");
+        assert_eq!(task["notes"], "Details");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1571,13 +1626,24 @@ mod tests {
             "theme_mode": "light"
         });
         let patch = CString::new(patch_body.to_string()).unwrap();
-        let out = unsafe {
-            openboard_update_project_json(path.as_ptr() as *const c_char, patch.as_ptr() as *const c_char)
-        };
-        let text = unsafe { CStr::from_ptr(out) }.to_str().unwrap();
+        let out =
+            unsafe { openboard_update_project_json(path.as_ptr() as *const c_char, patch.as_ptr() as *const c_char) };
+        let text = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
         unsafe { openboard_string_free(out) };
         assert!(text.contains("#AABBCC"));
         assert!(text.contains("light"));
+        let patch = CString::new(serde_json::json!({"project_id": project_id, "name": "Renamed"}).to_string()).unwrap();
+        let out = unsafe { openboard_update_project_json(path.as_ptr(), patch.as_ptr()) };
+        let text = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+        unsafe { openboard_string_free(out) };
+        assert!(text.contains("#AABBCC"));
+        let patch =
+            CString::new(serde_json::json!({"project_id": project_id, "theme_colors": []}).to_string()).unwrap();
+        let out = unsafe { openboard_update_project_json(path.as_ptr(), patch.as_ptr()) };
+        let text = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+        unsafe { openboard_string_free(out) };
+        let projects: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+        assert_eq!(projects[0]["theme_colors"], serde_json::json!([]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

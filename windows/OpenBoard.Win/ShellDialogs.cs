@@ -18,6 +18,7 @@ internal static class ShellDialogs
     internal static ElementTheme DialogTheme { get; private set; } = ElementTheme.Light;
 
     public static bool IsDialogOpen => _open is not null;
+    internal static ContentDialog? OpenDialog => _open;
 
     internal static void SetDialogTheme(ElementTheme theme) => DialogTheme = theme;
 
@@ -82,6 +83,9 @@ internal static class ShellDialogs
             return;
         }
 
+        // Re-assert the common wrapper after WinUI has materialized the dialog template.
+        // This keeps dialogs created with plain text content on the same Windows chrome path.
+        EnsureDialogContentHost(dialog);
         ApplyDialogChrome(dialog, shell.CurrentPageChromeTheme, rethemeContent: true);
         DialogChrome.PaintContentDialogShell(dialog, shell.CurrentPageChromeTheme);
     }
@@ -120,18 +124,27 @@ internal static class ShellDialogs
             return;
         }
 
-        if (dialog.Content is not UIElement body)
+        UIElement body;
+        if (dialog.Content is UIElement content)
         {
-            return;
+            body = content;
+        }
+        else
+        {
+            body = DialogChrome.Hint(dialog.Content?.ToString() ?? string.Empty);
         }
 
         var theme = ResolveTheme(dialog);
-        dialog.Content = DialogChrome.WrapDialogBody(body, theme);
+        var title = dialog.Title?.ToString() ?? string.Empty;
+        dialog.Title = null;
+        dialog.Content = DialogChrome.WrapDialogBody(body, theme, title, dialog);
     }
 
     private static void ApplyDialogChrome(ContentDialog dialog, ElementTheme theme, bool rethemeContent)
     {
-        var width = dialog.Tag as string == WideDialogTag ? WideDialogMinWidth() : DialogMinWidth();
+        var desiredWidth = dialog.Tag as string == WideDialogTag ? WideDialogMinWidth() : DialogMinWidth();
+        var availableWidth = dialog.XamlRoot?.Size.Width ?? double.PositiveInfinity;
+        var width = Math.Min(desiredWidth, Math.Max(320, availableWidth - 32));
         dialog.MinWidth = width;
         dialog.MaxWidth = width;
         dialog.RequestedTheme = theme;
@@ -144,7 +157,7 @@ internal static class ShellDialogs
         if (dialog.Content is Border { Tag: DialogChrome.SurfaceTag } host)
         {
             host.Background = surface;
-            host.MinWidth = Math.Max(0, width - 48);
+            host.Width = Math.Max(0, width - 96);
         }
 
         if (rethemeContent && dialog.Content is DependencyObject root)

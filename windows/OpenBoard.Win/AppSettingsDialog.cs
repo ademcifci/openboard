@@ -42,6 +42,48 @@ public sealed class AppSettingsDialog : ContentDialog
             Header = "Confirm before deleting tasks",
             IsOn = AppPreferences.ConfirmDeletes,
         };
+        var newTaskPosition = new ToggleSwitch
+        {
+            Header = "Add new work items to the top of the lane",
+            IsOn = AppPreferences.NewTasksAtTop,
+        };
+        var sidebarPlanning = new ToggleSwitch
+        {
+            Header = "Show modules and labels in the sidebar",
+            IsOn = AppPreferences.ShowSidebarModulesAndLabels,
+            Name = "SidebarPlanningToggle",
+        };
+        var autoBackup = new ToggleSwitch { Header = "Back up automatically every day", IsOn = AppPreferences.AutomaticBackups };
+        var backupStatus = DialogChrome.Hint("Backups are saved next to the store. The 14 newest backups per store are kept; older backups from before this update are left untouched.");
+        var latestBackup = Backups.LastBackup(storePath);
+        var lastBackup = DialogChrome.Hint(latestBackup is not null
+            ? $"Last backup: {latestBackup.Value.ToLocalTime():g}"
+            : "Last backup: Never");
+        var showBackups = new Button { Content = "Show backups" };
+        showBackups.Click += async (_, _) =>
+        {
+            try
+            {
+                var folder = Backups.Folder(storePath);
+                Directory.CreateDirectory(folder);
+                var storageFolder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(folder);
+                if (!await Windows.System.Launcher.LaunchFolderAsync(storageFolder))
+                    backupStatus.Text = "Could not open the backups folder.";
+            }
+            catch (Exception error) { backupStatus.Text = $"Could not open backups: {error.Message}"; }
+        };
+        var backupNow = new Button { Content = "Back up now" };
+        backupNow.Click += async (_, _) =>
+        {
+            backupNow.IsEnabled = false;
+            try
+            {
+                backupStatus.Text = $"Backup saved: {await Task.Run(() => Backups.Create(storePath))}";
+                lastBackup.Text = $"Last backup: {Backups.LastBackup(storePath)?.ToLocalTime():g}";
+            }
+            catch (Exception error) { backupStatus.Text = $"Backup failed: {error.Message}"; }
+            finally { backupNow.IsEnabled = true; }
+        };
         var appearanceBox = WindowAppearance.BuildAppearanceCombo();
         appearanceBox.SelectionChanged += (_, _) =>
         {
@@ -62,6 +104,9 @@ public sealed class AppSettingsDialog : ContentDialog
             AppPreferences.LaunchPage = SelectedTag(launchBox) ?? AppPreferences.LaunchLastProject;
             AppPreferences.DefaultBoardListView = SelectedTag(defaultLayout) == "list";
             AppPreferences.ConfirmDeletes = confirmDeletes.IsOn == true;
+            AppPreferences.NewTasksAtTop = newTaskPosition.IsOn;
+            AppPreferences.AutomaticBackups = autoBackup.IsOn;
+            AppPreferences.ShowSidebarModulesAndLabels = sidebarPlanning.IsOn;
             var appearance = WindowAppearance.SelectedAppearance(appearanceBox);
             if (appearance is not null && !WindowAppearance.EnvironmentOverrides)
             {
@@ -72,6 +117,7 @@ public sealed class AppSettingsDialog : ContentDialog
             if (App.MainWindowInstance is MainWindow shell)
             {
                 shell.SyncPageFrameMenuLabel();
+                shell.RefreshSidebarSettings();
             }
         };
 
@@ -82,10 +128,16 @@ public sealed class AppSettingsDialog : ContentDialog
             {
                 DialogChrome.Section("Data"),
                 DialogChrome.Mono(storePath),
+                DialogChrome.EnsureLabeled(autoBackup),
+                backupNow,
+                showBackups,
+                lastBackup,
+                backupStatus,
                 DialogChrome.Hint("Import supports merge or replace (File menu). Export is the full store JSON."),
                 DialogChrome.Section("Launch"),
                 DialogChrome.EnsureLabeled(launchBox),
                 DialogChrome.EnsureLabeled(defaultLayout),
+                DialogChrome.EnsureLabeled(newTaskPosition),
                 DialogChrome.Section("Appearance"),
                 DialogChrome.EnsureLabeled(appearanceBox),
                 WindowAppearance.EnvironmentOverrides
@@ -93,18 +145,22 @@ public sealed class AppSettingsDialog : ContentDialog
                     : DialogChrome.Hint("Sidebar colors stay per project (Theme on the board)."),
                 DialogChrome.EnsureLabeled(frameToggle),
                 DialogChrome.EnsureLabeled(insetSlider),
+                DialogChrome.Section("Sidebar"),
+                DialogChrome.EnsureLabeled(sidebarPlanning),
+                DialogChrome.Hint("Modules and labels remain available from their project pages."),
                 DialogChrome.Section("Safety"),
                 DialogChrome.EnsureLabeled(confirmDeletes),
                 DialogChrome.Section("Shortcuts"),
                 DialogChrome.Mono(
-                    "Ctrl+K  Search · Ctrl+P  Spaces · Ctrl+0  Home\n" +
+                    "Ctrl+K  Search · Ctrl+Shift+P  Projects · Ctrl+0  Home\n" +
                     "Ctrl+1–4  Tabs · Ctrl+Alt+1–9  Jump to project\n" +
                     "Ctrl+N  New task · Ctrl+Shift+N  New project\n" +
                     "Ctrl+Shift+I/E  Import / Export\n" +
                     "Ctrl+Alt+←/→  Previous / next project\n" +
-                    "Ctrl+Alt+F  Toggle page frame · Ctrl+S  Sidebar\n" +
-                    "Ctrl+J/K  Previous / next task on board\n" +
-                    "Ctrl+Enter  Mark done · Ctrl+O  Open task editor"),
+                    "Ctrl+Alt+F  Toggle page frame · Ctrl+\\  Sidebar\n" +
+                    "Ctrl+J / Ctrl+Shift+J  Next / previous task on board\n" +
+                    "Ctrl+[ / Ctrl+]  Move task to previous / next lane\n" +
+                    "Ctrl+S  Save task · Ctrl+Enter  Mark done · Ctrl+O  Open task editor"),
                 DialogChrome.Hint("Board display (backlog column, done window, card fields) lives on the Board tab → Display."),
             },
         };

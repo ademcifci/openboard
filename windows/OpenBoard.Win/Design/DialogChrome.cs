@@ -1,6 +1,9 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 namespace OpenBoard_Win.Design;
 
 internal static class DialogChrome
@@ -8,12 +11,18 @@ internal static class DialogChrome
     internal const string SurfaceTag = "ob-dialog-surface";
     internal const string PanelTag = "ob-dialog-panel";
 
-    private static ElementTheme Theme => ShellDialogs.DialogTheme;
+    // Dialogs are constructed before ShowAsync sets DialogTheme. Resolve from the
+    // live shell first so fields, labels, and affordances are born in the right theme.
+    private static ElementTheme Theme =>
+        App.MainWindowInstance is MainWindow shell
+            ? shell.CurrentPageChromeTheme
+            : ShellDialogs.DialogTheme;
 
     internal static void StyleField(TextBox box) => StyleField(box, Theme);
 
     internal static void StyleField(TextBox box, ElementTheme theme)
     {
+        ApplyControlTheme(box, theme);
         if (Application.Current.Resources.TryGetValue("OpenBoardFieldStyle", out var style))
         {
             box.Style = (Style)style;
@@ -23,12 +32,19 @@ internal static class DialogChrome
         box.PlaceholderForeground = ObTheme.Brush(ObTheme.MutedText(theme));
         box.Background = ObTheme.Brush(ObTheme.DialogFieldFill(theme));
         box.BorderBrush = ObTheme.Brush(ObTheme.Divider(theme));
+        box.Resources["TextControlBackground"] = box.Background;
+        box.Resources["TextControlBackgroundFocused"] = box.Background;
+        box.Resources["TextControlBorderBrush"] = box.BorderBrush;
+        box.Resources["TextControlBorderBrushFocused"] = box.BorderBrush;
+        box.Resources["TextControlForeground"] = box.Foreground;
+        box.Resources["TextControlPlaceholderForeground"] = box.PlaceholderForeground;
     }
 
     internal static void StyleCombo(ComboBox box) => StyleCombo(box, Theme);
 
     internal static void StyleCombo(ComboBox box, ElementTheme theme)
     {
+        ApplyControlTheme(box, theme);
         if (Application.Current.Resources.TryGetValue("OpenBoardFieldComboStyle", out var style))
         {
             box.Style = (Style)style;
@@ -38,6 +54,23 @@ internal static class DialogChrome
         box.Foreground = ObTheme.Brush(ObTheme.PageText(theme));
         box.Background = ObTheme.Brush(ObTheme.DialogFieldFill(theme));
         box.BorderBrush = ObTheme.Brush(ObTheme.Divider(theme));
+        box.Resources["ComboBoxBackground"] = box.Background;
+        box.Resources["ComboBoxBackgroundPointerOver"] = box.Background;
+        box.Resources["ComboBoxBackgroundPressed"] = box.Background;
+        box.Resources["ComboBoxBorderBrush"] = box.BorderBrush;
+        box.Resources["ComboBoxBorderBrushPointerOver"] = box.BorderBrush;
+        box.Resources["ComboBoxBorderBrushPressed"] = box.BorderBrush;
+        box.Resources["ComboBoxForeground"] = box.Foreground;
+        var glyph = ObTheme.Brush(ObTheme.PageText(theme));
+        box.Resources["ComboBoxDropDownGlyphForeground"] = glyph;
+        box.Resources["ComboBoxDropDownGlyphForegroundPointerOver"] = glyph;
+        box.Resources["ComboBoxDropDownGlyphForegroundPressed"] = glyph;
+        box.Resources["ComboBoxDropDownGlyphForegroundDisabled"] = glyph;
+    }
+
+    private static void ApplyControlTheme(Control control, ElementTheme theme)
+    {
+        control.RequestedTheme = theme;
     }
 
     /// <summary>Replaces WinUI Header (poor contrast on mixed themes) with an explicit label.</summary>
@@ -87,6 +120,7 @@ internal static class DialogChrome
 
         if (root is TextBlock textBlock)
         {
+            if (FindAncestor<ButtonBase>(textBlock) is not null) return;
             if (textBlock.FontWeight == Microsoft.UI.Text.FontWeights.SemiBold && textBlock.FontSize >= 13)
             {
                 textBlock.Foreground = ObTheme.Brush(ObTheme.PageText(theme));
@@ -95,7 +129,7 @@ internal static class DialogChrome
             {
                 textBlock.Foreground = ObTheme.Brush(ObTheme.MutedText(theme));
             }
-            else if (textBlock.FontSize <= 13)
+            else if (textBlock.FontSize <= 14)
             {
                 textBlock.Foreground = ObTheme.Brush(ObTheme.MutedText(theme));
             }
@@ -107,6 +141,12 @@ internal static class DialogChrome
         else if (root is ComboBox comboBox)
         {
             StyleCombo(comboBox, theme);
+            var itemForeground = ObTheme.Brush(ObTheme.PageText(theme));
+            foreach (var item in comboBox.Items.OfType<ComboBoxItem>())
+            {
+                item.RequestedTheme = theme;
+                item.Foreground = itemForeground;
+            }
         }
         else if (root is Border border)
         {
@@ -116,7 +156,6 @@ internal static class DialogChrome
         {
             scrollViewer.Background = Transparent;
             scrollViewer.HorizontalAlignment = HorizontalAlignment.Stretch;
-            scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         }
         else if (root is StackPanel stack)
         {
@@ -124,13 +163,24 @@ internal static class DialogChrome
         }
         else if (root is CheckBox checkBox)
         {
+            checkBox.RequestedTheme = theme;
             checkBox.Foreground = ObTheme.Brush(ObTheme.PageText(theme));
+        }
+        else if (root is ComboBoxItem comboBoxItem)
+        {
+            comboBoxItem.RequestedTheme = theme;
+            comboBoxItem.Foreground = ObTheme.Brush(ObTheme.PageText(theme));
         }
         else if (root is ListView listView)
         {
+            listView.RequestedTheme = theme;
             listView.BorderBrush = ObTheme.Brush(ObTheme.Divider(theme));
             listView.Background = ObTheme.Brush(ObTheme.DialogFieldFill(theme));
             listView.Foreground = ObTheme.Brush(ObTheme.PageText(theme));
+        }
+        else if (root is Control control)
+        {
+            control.RequestedTheme = theme;
         }
 
         var count = VisualTreeHelper.GetChildrenCount(root);
@@ -162,7 +212,7 @@ internal static class DialogChrome
         new()
         {
             Text = text,
-            FontSize = 13,
+            FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Margin = new Thickness(0, 4, 0, 0),
             Foreground = ObTheme.Brush(ObTheme.PageText(theme)),
@@ -175,7 +225,7 @@ internal static class DialogChrome
         {
             Text = text,
             TextWrapping = TextWrapping.WrapWholeWords,
-            FontSize = 12,
+            FontSize = 14,
             Foreground = ObTheme.Brush(ObTheme.MutedText(theme)),
         };
 
@@ -187,7 +237,7 @@ internal static class DialogChrome
             Text = text,
             TextWrapping = TextWrapping.Wrap,
             FontFamily = new FontFamily("Cascadia Mono"),
-            FontSize = 12,
+            FontSize = 13,
             Foreground = ObTheme.Brush(ObTheme.MutedText(theme)),
         };
 
@@ -215,23 +265,175 @@ internal static class DialogChrome
         new()
         {
             MaxHeight = maxHeight,
+            Padding = new Thickness(0, 0, 12, 0),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = content,
         };
 
-    internal static Border WrapDialogBody(UIElement body, ElementTheme theme)
+    internal static Border WrapDialogBody(UIElement body, ElementTheme theme, string title, ContentDialog dialog)
     {
+        var header = new Grid
+        {
+            MinHeight = 44,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 0, 0, 8),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            },
+        };
+        var titleText = new TextBlock
+        {
+            Text = title,
+            FontSize = 20,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 48, 0),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = ObTheme.Brush(ObTheme.PageText(theme)),
+        };
+        Grid.SetColumn(titleText, 0);
+        header.Children.Add(titleText);
+
+        var close = new Button
+        {
+            Width = 32,
+            Height = 32,
+            Padding = new Thickness(0),
+            Content = new FontIcon
+            {
+                Glyph = "\uE711",
+                FontSize = 12,
+                Foreground = ObTheme.Brush(ObTheme.PageText(theme)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+            Style = (Style)Application.Current.Resources["ObButtonChrome"],
+            Foreground = ObTheme.Brush(ObTheme.PageText(theme)),
+            Background = ObTheme.Brush(ObTheme.DialogSurface(theme)),
+            BorderBrush = ObTheme.Brush(ObTheme.Divider(theme)),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(6),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        ToolTipService.SetToolTip(close, "Close");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(close, "Close dialog");
+        close.Click += (_, _) => dialog.Hide();
+        var content = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
+            },
+        };
+        Grid.SetRow(header, 0);
+        if (body is FrameworkElement bodyElement)
+        {
+            Grid.SetRow(bodyElement, 1);
+        }
+        content.Children.Add(header);
+        content.Children.Add(body);
+        Grid.SetRow(close, 0);
+        close.Margin = new Thickness(0, 0, 8, 8);
+        Canvas.SetZIndex(close, 10);
+        content.Children.Add(close);
+
+        var drag = new TranslateTransform();
+        dialog.RenderTransform = drag;
+        var dragging = false;
+        var pointerId = 0u;
+        Point start = default;
+        double originX = 0;
+        double originY = 0;
+        UIElement? dragRoot = null;
+        header.PointerPressed += (_, args) =>
+        {
+            if (args.OriginalSource is DependencyObject source
+                && FindAncestor<Button>(source) is not null)
+            {
+                return;
+            }
+
+            dragRoot = dialog.XamlRoot?.Content as UIElement;
+            var point = args.GetCurrentPoint(dragRoot ?? header);
+            pointerId = point.PointerId;
+            start = point.Position;
+            originX = drag.X;
+            originY = drag.Y;
+            dragging = header.CapturePointer(args.Pointer);
+            args.Handled = dragging;
+        };
+        header.PointerMoved += (_, args) =>
+        {
+            if (!dragging || args.Pointer.PointerId != pointerId)
+            {
+                return;
+            }
+
+            var point = args.GetCurrentPoint(dragRoot ?? header).Position;
+            var x = originX + point.X - start.X;
+            var y = originY + point.Y - start.Y;
+            if (dragRoot is FrameworkElement root && root.ActualWidth > 0 && root.ActualHeight > 0)
+            {
+                var current = header.TransformToVisual(root).TransformPoint(new Point(0, 0));
+                var baseX = current.X - drag.X;
+                var baseY = current.Y - drag.Y;
+                x = Math.Clamp(x, 48 - header.ActualWidth - baseX, root.ActualWidth - 48 - baseX);
+                y = Math.Clamp(y, -baseY, Math.Max(-baseY, root.ActualHeight - 32 - baseY));
+            }
+            drag.X = x;
+            drag.Y = y;
+        };
+        header.PointerReleased += (_, args) =>
+        {
+            if (dragging && args.Pointer.PointerId == pointerId)
+            {
+                dragging = false;
+                header.ReleasePointerCapture(args.Pointer);
+            }
+        };
+        header.PointerCanceled += (_, args) =>
+        {
+            if (dragging && args.Pointer.PointerId == pointerId)
+            {
+                dragging = false;
+                header.ReleasePointerCapture(args.Pointer);
+            }
+        };
+
         var border = new Border
         {
             Tag = SurfaceTag,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Background = ObTheme.Brush(ObTheme.DialogSurface(theme)),
             Padding = new Thickness(4, 0, 4, 0),
-            Child = body,
+            Child = content,
         };
         ApplyBorderTheme(border, theme);
         return border;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? element)
+        where T : DependencyObject
+    {
+        while (element is not null)
+        {
+            if (element is T match)
+            {
+                return match;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return null;
     }
 
     internal static ContentDialog Confirm(

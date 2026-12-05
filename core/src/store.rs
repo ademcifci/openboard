@@ -20,6 +20,180 @@ pub struct ProjectStore {
     connection: Mutex<Connection>,
 }
 
+pub(crate) struct NewTaskFields {
+    pub title: String,
+    pub notes: String,
+    pub priority: Priority,
+    pub kind: TaskKind,
+    pub due_date: Option<String>,
+    pub module_id: Option<String>,
+    pub label_ids: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct TaskBaseline {
+    title: String,
+    notes: String,
+    priority: Priority,
+    kind: TaskKind,
+    due_date: Option<String>,
+    module_id: Option<String>,
+    label_ids: Vec<String>,
+    lane_id: String,
+}
+
+impl TaskBaseline {
+    fn matches(&self, task: &TaskItem) -> bool {
+        let mut expected_labels = self.label_ids.clone();
+        let mut actual_labels = task.label_ids.clone();
+        expected_labels.sort();
+        actual_labels.sort();
+        task.archived_at.is_none()
+            && self.title == task.title
+            && self.notes == task.notes
+            && self.priority == task.priority
+            && self.kind == task.kind
+            && self.due_date == task.due_date
+            && self.module_id == task.module_id
+            && expected_labels == actual_labels
+            && self.lane_id == task.lane_id
+    }
+}
+
+impl ProjectStore {
+    pub(crate) fn save_task_with_fields(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        fields: NewTaskFields,
+        target_lane: Option<String>,
+        expected: Option<TaskBaseline>,
+    ) -> Result<TaskItem, CoreError> {
+        let title = required_text(&fields.title, "Task title")?;
+        if let Some(date) = &fields.due_date {
+            validate_date(date)?;
+        }
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let saved = db::task(&transaction, task_id)?;
+        if saved.project_id != project_id {
+            return Err(CoreError::not_found(task_id));
+        }
+        if expected.is_some_and(|baseline| !baseline.matches(&saved)) {
+            return Err(CoreError::invalid("This work item changed elsewhere. Reload it before saving your changes."));
+        }
+        if let Some(module_id) = &fields.module_id
+            && db::module(&transaction, module_id)?.project_id != project_id
+        {
+            return Err(CoreError::invalid("A task can only join a module of its own project."));
+        }
+        for label_id in &fields.label_ids {
+            if db::label(&transaction, label_id)?.project_id != project_id {
+                return Err(CoreError::invalid("A task can only use labels from its own project."));
+            }
+        }
+        if let Some(lane_id) = &target_lane
+            && db::lane(&transaction, lane_id)?.project_id != project_id
+        {
+            return Err(CoreError::invalid("A task can only move to a lane in its own project."));
+        }
+        let edited = TaskItem {
+            title,
+            notes: fields.notes,
+            priority: fields.priority,
+            kind: fields.kind,
+            due_date: fields.due_date,
+            module_id: fields.module_id,
+            ..saved.clone()
+        };
+        db::upsert_task(&transaction, &edited)?;
+        record_edits(&transaction, &saved, &edited)?;
+        db::set_task_labels(&transaction, task_id, &fields.label_ids)?;
+        let labeled = db::task(&transaction, task_id)?;
+        let names = |ids: &[String]| -> Result<String, CoreError> {
+            let mut values = ids
+                .iter()
+                .map(|id| db::label(&transaction, id).map(|label| label.name))
+                .collect::<Result<Vec<_>, _>>()?;
+            values.sort();
+            Ok(values.join(", "))
+        };
+        let (before, after) = (names(&saved.label_ids)?, names(&labeled.label_ids)?);
+        if before != after {
+            record(&transaction, task_id, "labels", &before, &after)?;
+        }
+        if let Some(lane_id) = target_lane.filter(|id| *id != saved.lane_id) {
+            let index = db::task_ids_in_lane(&transaction, &lane_id)?.len() as u32;
+            move_task(&transaction, task_id, &lane_id, index)?;
+        }
+        let result = db::task(&transaction, task_id)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+
+    pub(crate) fn create_task_with_fields(
+        &self,
+        project_id: &str,
+        lane_id: &str,
+        fields: NewTaskFields,
+        at_top: bool,
+    ) -> Result<TaskItem, CoreError> {
+        let title = required_text(&fields.title, "Task title")?;
+        if let Some(date) = &fields.due_date {
+            validate_date(date)?;
+        }
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let lane = db::lane(&transaction, lane_id)?;
+        if lane.project_id != project_id {
+            return Err(CoreError::invalid("A task can only use a lane from its own project."));
+        }
+        if let Some(module_id) = &fields.module_id
+            && db::module(&transaction, module_id)?.project_id != lane.project_id
+        {
+            return Err(CoreError::invalid("A task can only join a module of its own project."));
+        }
+        for label_id in &fields.label_ids {
+            if db::label(&transaction, label_id)?.project_id != lane.project_id {
+                return Err(CoreError::invalid("A task can only use labels from its own project."));
+            }
+        }
+        let mut order = db::task_ids_in_lane(&transaction, lane_id)?;
+        let task = TaskItem {
+            id: db::new_id(),
+            number: db::take_task_number(&transaction, project_id)?,
+            project_id: project_id.to_string(),
+            lane_id: lane_id.to_string(),
+            title,
+            notes: fields.notes,
+            status: lane.status,
+            priority: fields.priority,
+            due_date: fields.due_date,
+            sort_order: 0,
+            created_at: db::now_millis(),
+            completed_at: None,
+            label_ids: Vec::new(),
+            kind: fields.kind,
+            cycle_id: None,
+            module_id: fields.module_id,
+            archived_at: None,
+        }
+        .with_status(lane.status);
+        if at_top {
+            order.insert(0, task.id.clone());
+        } else {
+            order.push(task.id.clone());
+        }
+        db::upsert_task(&transaction, &task)?;
+        db::set_task_order(&transaction, &order)?;
+        db::set_task_labels(&transaction, &task.id, &fields.label_ids)?;
+        record(&transaction, &task.id, "created", "", &lane.name)?;
+        let created = db::task(&transaction, &task.id)?;
+        transaction.commit()?;
+        Ok(created)
+    }
+}
+
 #[uniffi::export]
 impl ProjectStore {
     /// Opens or creates the store at `path`, applying schema migrations. Pass `:memory:` for a throwaway store.
@@ -846,6 +1020,99 @@ mod tests {
     }
 
     #[test]
+    fn create_task_with_fields_is_atomic() {
+        let store = store();
+        let project = store.create_project("Atomic".into()).unwrap();
+        let other = store.create_project("Other".into()).unwrap();
+        let target = lane(&store, &project, TaskStatus::Todo);
+        let foreign_label = store.create_label(other.id, "Foreign".into(), "red".into()).unwrap();
+        let fields = |labels| NewTaskFields {
+            title: "Task".into(),
+            notes: "Notes".into(),
+            priority: Priority::Urgent,
+            kind: TaskKind::Bug,
+            due_date: Some("2026-12-05".into()),
+            module_id: None,
+            label_ids: labels,
+        };
+        assert!(store.create_task_with_fields(&project.id, &target.id, fields(vec![foreign_label.id]), false).is_err());
+        assert!(store.tasks(project.id.clone()).unwrap().is_empty());
+        let label = store.create_label(project.id.clone(), "Local".into(), "blue".into()).unwrap();
+        let created =
+            store.create_task_with_fields(&project.id, &target.id, fields(vec![label.id.clone()]), false).unwrap();
+        assert_eq!(created.number, 1);
+        assert_eq!(created.notes, "Notes");
+        assert_eq!(created.label_ids, vec![label.id]);
+        assert_eq!(created.priority, Priority::Urgent);
+    }
+
+    #[test]
+    fn save_task_with_fields_rolls_back_invalid_changes() {
+        let store = store();
+        let project = store.create_project("One".into()).unwrap();
+        let other = store.create_project("Two".into()).unwrap();
+        let source = lane(&store, &project, TaskStatus::Todo);
+        let destination = lane(&store, &project, TaskStatus::Done);
+        let foreign = lane(&store, &other, TaskStatus::Todo);
+        let task = store.create_task(source.id, "Before".into(), false).unwrap();
+        let label = store.create_label(other.id, "Foreign".into(), "red".into()).unwrap();
+        let fields = |ids| NewTaskFields {
+            title: "After".into(),
+            notes: "Updated".into(),
+            priority: Priority::Urgent,
+            kind: TaskKind::Bug,
+            due_date: None,
+            module_id: None,
+            label_ids: ids,
+        };
+        assert!(
+            store
+                .save_task_with_fields(
+                    &project.id,
+                    &task.id,
+                    fields(vec![label.id]),
+                    Some(destination.id.clone()),
+                    None
+                )
+                .is_err()
+        );
+        assert!(store.save_task_with_fields(&project.id, &task.id, fields(vec![]), Some(foreign.id), None).is_err());
+        let unchanged = store.tasks(project.id.clone()).unwrap().remove(0);
+        assert_eq!(unchanged.title, "Before");
+        assert_eq!(unchanged.lane_id, task.lane_id);
+        assert_eq!(store.task_history(task.id.clone()).unwrap().len(), 1);
+        let updated = store
+            .save_task_with_fields(&project.id, &task.id, fields(vec![]), Some(destination.id.clone()), None)
+            .unwrap();
+        assert_eq!(updated.title, "After");
+        assert_eq!(updated.lane_id, destination.id);
+        assert_eq!(updated.status, TaskStatus::Done);
+    }
+
+    #[test]
+    fn save_task_rejects_stale_baseline_without_losing_external_changes() {
+        let store = store();
+        let project = store.create_project("Project".into()).unwrap();
+        let lane = lane(&store, &project, TaskStatus::Todo);
+        let original = store.create_task(lane.id, "Original".into(), false).unwrap();
+        let baseline: TaskBaseline = serde_json::from_value(serde_json::to_value(&original).unwrap()).unwrap();
+        store.update_task(TaskItem { notes: "Changed externally".into(), ..original.clone() }).unwrap();
+        let fields = NewTaskFields {
+            title: "Local edit".into(),
+            notes: original.notes.clone(),
+            priority: original.priority,
+            kind: original.kind,
+            due_date: None,
+            module_id: None,
+            label_ids: vec![],
+        };
+        assert!(store.save_task_with_fields(&project.id, &original.id, fields, None, Some(baseline)).is_err());
+        let saved = store.tasks(project.id).unwrap().remove(0);
+        assert_eq!(saved.title, "Original");
+        assert_eq!(saved.notes, "Changed externally");
+    }
+
+    #[test]
     fn moving_a_task_sets_status_order_and_completion() {
         let store = store();
         let project = store.create_project("Website".into()).unwrap();
@@ -1016,6 +1283,7 @@ mod tests {
         let reopened = ProjectStore::open(path).unwrap();
         let project = reopened.projects(false).unwrap().remove(0);
         assert_eq!(reopened.tasks(project.id).unwrap(), vec![task]);
+        drop(reopened);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1052,6 +1320,7 @@ mod tests {
         assert_eq!(by_id("t2").priority, Priority::High);
         let next = store.create_task(lane(&store, &project, TaskStatus::Todo).id, "Next".into(), true).unwrap();
         assert_eq!(next.number, 4);
+        drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

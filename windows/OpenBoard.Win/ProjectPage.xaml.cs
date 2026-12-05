@@ -46,6 +46,16 @@ public sealed partial class ProjectPage : Page, IContentPage
     private void OnBoardDisplayChanged() =>
         BuildTabActionsWhenBoard(_args?.Tab);
 
+    private void OnHeaderSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 620;
+        Grid.SetColumnSpan(ProjectBreadcrumb, compact ? 2 : 1);
+        Grid.SetRow(HeaderActionsScroll, compact ? 1 : 0);
+        Grid.SetColumn(HeaderActionsScroll, compact ? 0 : 1);
+        Grid.SetColumnSpan(HeaderActionsScroll, compact ? 2 : 1);
+        HeaderActionsScroll.Margin = compact ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+    }
+
     private void BuildTabActionsWhenBoard(ProjectPageTab? tab)
     {
         if (tab == ProjectPageTab.Board)
@@ -143,8 +153,16 @@ public sealed partial class ProjectPage : Page, IContentPage
         {
             ("All work items", "all"),
             ("Hide done", "hide-done"),
-            ("High priority", "high"),
             ("Due soon", "due"),
+            ("Priority: none", "priority:none"),
+            ("Priority: low", "priority:low"),
+            ("Priority: medium", "priority:medium"),
+            ("Priority: high", "priority:high"),
+            ("Priority: urgent", "priority:urgent"),
+            ("Type: task", "kind:task"),
+            ("Type: bug", "kind:bug"),
+            ("Type: feature", "kind:feature"),
+            ("Type: improvement", "kind:improvement"),
         })
         {
             var filterValue = value;
@@ -165,6 +183,7 @@ public sealed partial class ProjectPage : Page, IContentPage
             Style = (Style)Application.Current.Resources["BoardCircleButtonStyle"],
         };
         ToolTipService.SetToolTip(display, "Display options");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(display, "Display options");
         if (AppPreferences.BoardDisplayIsCustom()
             && Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out var displayAccent))
         {
@@ -175,9 +194,20 @@ public sealed partial class ProjectPage : Page, IContentPage
 
         var add = new Button
         {
-            Content = "Add work item",
             Style = (Style)Application.Current.Resources["ObAccentButtonStyle"],
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 7,
+                Children =
+                {
+                    new FontIcon { Glyph = "\uE710", FontSize = 12 },
+                    new TextBlock { Text = "Add work item" },
+                },
+            },
         };
+        ToolTipService.SetToolTip(add, "Add work item");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add, "Add work item");
         add.Click += (_, _) => App.RequestNewTask();
 
         TabActionsHost.Children.Add(layout);
@@ -187,7 +217,11 @@ public sealed partial class ProjectPage : Page, IContentPage
     }
 
     private static Button ToolbarMenuButton(string glyph, string title) =>
-        new()
+        CreateToolbarButton(glyph, title);
+
+    private static Button CreateToolbarButton(string glyph, string title)
+        {
+        var button = new Button
         {
             Height = 36,
             Padding = new Thickness(13, 0, 13, 0),
@@ -209,6 +243,10 @@ public sealed partial class ProjectPage : Page, IContentPage
                 },
             },
         };
+        ToolTipService.SetToolTip(button, title);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, title);
+        return button;
+    }
 
     private static Button CircleToolbarButton(string glyph, string tooltip)
     {
@@ -221,6 +259,7 @@ public sealed partial class ProjectPage : Page, IContentPage
             Style = (Style)Application.Current.Resources["BoardCircleButtonStyle"],
         };
         ToolTipService.SetToolTip(button, tooltip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
         return button;
     }
 
@@ -239,6 +278,11 @@ public sealed partial class ProjectPage : Page, IContentPage
     {
         page = ProjectContent.Content as BoardPage;
         return page is not null;
+    }
+
+    internal void FocusNewModule()
+    {
+        if (ProjectContent.Content is ModulesPage page) page.FocusNewModule();
     }
 
     internal void NavigateTab(ProjectNavigationArgs args)

@@ -10,6 +10,7 @@ public sealed class ArchivedTasksDialog : ContentDialog
     private readonly string _projectId;
     private readonly string _projectKey;
     private readonly ListView _list;
+    private readonly TextBlock _status = DialogChrome.Hint(string.Empty);
 
     public string? RestoredTaskId { get; private set; }
 
@@ -22,15 +23,17 @@ public sealed class ArchivedTasksDialog : ContentDialog
         PrimaryButtonText = "Restore";
         CloseButtonText = "Close";
         DefaultButton = ContentDialogButton.Primary;
+        IsPrimaryButtonEnabled = false;
 
         _list = new ListView
         {
-            MinHeight = 280,
+            MinHeight = 180,
             SelectionMode = ListViewSelectionMode.Single,
             DisplayMemberPath = nameof(ArchivedRow.Label),
         };
+        _list.SelectionChanged += (_, _) => IsPrimaryButtonEnabled = _list.SelectedItem is ArchivedRow;
 
-        Content = DialogChrome.Scroll(DialogChrome.Panel(_list));
+        Content = DialogChrome.Scroll(DialogChrome.Panel(new StackPanel { Spacing = 8, Children = { _status, _list } }));
 
         PrimaryButtonClick += (_, args) =>
         {
@@ -51,14 +54,17 @@ public sealed class ArchivedTasksDialog : ContentDialog
         try
         {
             var tasks = await Task.Run(() => StoreClient.LoadArchivedTasks(_storePath, _projectId));
-            _list.ItemsSource = tasks
+            var rows = tasks
                 .OrderByDescending(task => task.Number)
                 .Select(task => new ArchivedRow(_projectKey, task))
                 .ToList();
+            _list.ItemsSource = rows;
+            _status.Text = rows.Count == 0 ? "No archived work items." : "Select a work item to restore.";
         }
         catch (Exception error)
         {
-            _list.ItemsSource = new[] { new ArchivedRow(_projectKey, new TaskSummary { Title = error.Message }) };
+            _list.ItemsSource = null;
+            _status.Text = $"Could not load archived work items: {error.Message}";
         }
     }
 

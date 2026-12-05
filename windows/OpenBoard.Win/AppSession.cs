@@ -15,7 +15,8 @@ public sealed class AppSession
     public bool BoardListView { get; private set; }
     public string BoardFilter { get; private set; } = "all";
     public string? ModuleFilterId { get; private set; }
-    public string? LabelFilterId { get; private set; }
+    public HashSet<string> LabelFilterIds { get; } = [];
+    public string? LabelFilterId => LabelFilterIds.Count == 1 ? LabelFilterIds.First() : null;
     public long DataVersion { get; private set; } = -1;
 
     public event Action? Changed;
@@ -26,6 +27,8 @@ public sealed class AppSession
 
     public bool ShouldDeferExternalRefresh() =>
         _deferRefreshDepth > 0 || _inspectorDirty || _dragActive;
+
+    public bool InspectorHasUnsavedChanges => _inspectorDirty;
 
     public bool DragActive
     {
@@ -61,20 +64,20 @@ public sealed class AppSession
         SelectedTask = null;
         DataVersion = -1;
         ModuleFilterId = null;
-        LabelFilterId = null;
+        LabelFilterIds.Clear();
         _pendingExternalRefresh = false;
         Changed?.Invoke();
     }
 
     public void ClearBoardScope()
     {
-        if (ModuleFilterId is null && LabelFilterId is null)
+        if (ModuleFilterId is null && LabelFilterIds.Count == 0)
         {
             return;
         }
 
         ModuleFilterId = null;
-        LabelFilterId = null;
+        LabelFilterIds.Clear();
         BoardDisplayChanged?.Invoke();
     }
 
@@ -157,7 +160,7 @@ public sealed class AppSession
         if (filterChanged)
         {
             ModuleFilterId = null;
-            LabelFilterId = null;
+            LabelFilterIds.Clear();
         }
 
         BoardDisplayChanged?.Invoke();
@@ -166,7 +169,22 @@ public sealed class AppSession
     public void SetBoardScope(string? moduleId, string? labelId)
     {
         ModuleFilterId = moduleId;
-        LabelFilterId = labelId;
+        LabelFilterIds.Clear();
+        if (labelId is not null)
+        {
+            LabelFilterIds.Add(labelId);
+        }
+        BoardDisplayChanged?.Invoke();
+    }
+
+    public void ToggleLabelScope(string labelId)
+    {
+        ModuleFilterId = null;
+        if (!LabelFilterIds.Add(labelId))
+        {
+            LabelFilterIds.Remove(labelId);
+        }
+
         BoardDisplayChanged?.Invoke();
     }
 }

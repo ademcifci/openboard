@@ -2,10 +2,13 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using OpenBoard.Core;
 
-var path = args.Length > 0 ? args[0] : StoreClient.DefaultStorePath();
+var seed = args.Length == 2 && args[0] == "--seed";
+var path = seed ? args[1] : args.Length > 0 ? args[0] : StoreClient.DefaultStorePath();
 Console.WriteLine("store: " + path);
 try
 {
+    if (seed && StoreClient.LoadProjects(path).Count == 0)
+        StoreClient.CreateProject(path, "Smoke test");
     var list = StoreClient.LoadProjects(path);
     Console.WriteLine($"count: {list.Count}");
     foreach (var p in list)
@@ -20,4 +23,5 @@ try
 catch (Exception ex)
 {
     Console.WriteLine("ERR: " + ex);
+    Environment.ExitCode = 1;
 }

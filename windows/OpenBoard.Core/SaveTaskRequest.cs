@@ -27,4 +27,8 @@ public sealed class SaveTaskRequest
 
     [JsonPropertyName("move_to_lane_id")]
     public string? MoveToLaneId { get; set; }
+
+    [JsonPropertyName("expected")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TaskSummary? Expected { get; set; }
 }

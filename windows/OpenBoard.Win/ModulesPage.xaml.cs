@@ -19,6 +19,23 @@ public sealed partial class ModulesPage : Page
 
     private bool _pageLoaded;
 
+    internal void FocusNewModule()
+    {
+        if (IsLoaded)
+        {
+            NewModuleBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        RoutedEventHandler? focusWhenLoaded = null;
+        focusWhenLoaded = (_, _) =>
+        {
+            Loaded -= focusWhenLoaded;
+            NewModuleBox.Focus(FocusState.Programmatic);
+        };
+        Loaded += focusWhenLoaded;
+    }
+
     protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
@@ -85,6 +102,13 @@ public sealed partial class ModulesPage : Page
         {
             ModulesStatus.Text = error.Message;
         }
+    }
+
+    private void OnNewModuleKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        OnCreateModuleClick(sender, e);
     }
 
     private async Task ReloadAsync(ProjectContext? context = null)
@@ -168,8 +192,8 @@ public sealed partial class ModulesPage : Page
         {
             Text = row.Name,
             Header = "Name",
-            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
         };
+        DialogChrome.StyleField(nameBox);
         var descriptionBox = new TextBox
         {
             Text = row.Description,
@@ -177,8 +201,8 @@ public sealed partial class ModulesPage : Page
             AcceptsReturn = true,
             MinHeight = 72,
             TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Application.Current.Resources["OpenBoardFieldStyle"],
         };
+        DialogChrome.StyleField(descriptionBox);
         var dialog = new ContentDialog
         {
             Title = "Edit module",

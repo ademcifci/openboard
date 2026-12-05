@@ -68,10 +68,7 @@ mod tests {
             unsafe { std::env::remove_var("LOCALAPPDATA") };
         }
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(
-            path,
-            root.join("OpenBoard").join("OpenBoard.sqlite")
-        );
+        assert_eq!(path, root.join("OpenBoard").join("OpenBoard.sqlite"));
     }
 
     #[cfg(target_os = "macos")]

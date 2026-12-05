@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using OpenBoard.Core;
 using OpenBoard_Win.Design;
 
@@ -11,7 +12,7 @@ public sealed class NewTaskDialog : ContentDialog
     private readonly string _projectId;
     private readonly TaskSummary? _editing;
     private readonly TextBox _titleBox;
-    private readonly TextBox _notesBox;
+    private readonly LiveMarkdownNotesControl _notesBox;
     private readonly TextBox _dueBox;
     private readonly ComboBox _laneBox;
     private readonly ComboBox _priorityBox;
@@ -44,15 +45,19 @@ public sealed class NewTaskDialog : ContentDialog
             Text = editing?.Title ?? string.Empty,
         };
         DialogChrome.StyleField(_titleBox);
-        _notesBox = new TextBox
+        _notesBox = new LiveMarkdownNotesControl { Text = editing?.Notes ?? string.Empty };
+        var notesMode = new ToggleButton { Content = "Preview", Style = (Style)Application.Current.Resources["InspectorTabStyle"] };
+        notesMode.Click += (_, _) => _notesBox.PreviewOnly = notesMode.IsChecked == true;
+        _notesBox.PreviewModeChanged += (_, _) =>
         {
-            Header = "Notes",
-            AcceptsReturn = true,
-            MinHeight = 96,
-            Text = editing?.Notes ?? string.Empty,
-            TextWrapping = TextWrapping.Wrap,
+            notesMode.IsChecked = _notesBox.PreviewOnly;
+            notesMode.Content = _notesBox.PreviewOnly ? "Edit" : "Preview";
         };
-        DialogChrome.StyleField(_notesBox);
+        var notesHeader = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        notesHeader.Children.Add(DialogChrome.Section("Notes"));
+        Grid.SetColumn(notesMode, 1);
+        notesHeader.Children.Add(notesMode);
+        var notesGroup = new StackPanel { Spacing = 4, Children = { notesHeader, _notesBox } };
         _dueBox = new TextBox
         {
             Header = "Due",
@@ -106,7 +111,7 @@ public sealed class NewTaskDialog : ContentDialog
             {
                 Text = "No labels in this project.",
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["OpenBoardMutedBrush"],
-                FontSize = 12,
+                FontSize = 14,
             });
         }
         else
@@ -126,6 +131,7 @@ public sealed class NewTaskDialog : ContentDialog
         labelsGroup.Children.Add(DialogChrome.Section("Labels"));
         labelsGroup.Children.Add(_labelsPanel);
 
+        var saveError = new InfoBar { Severity = InfoBarSeverity.Error, IsOpen = false, IsClosable = true };
         Content = DialogChrome.Scroll(
             new StackPanel
             {
@@ -133,7 +139,8 @@ public sealed class NewTaskDialog : ContentDialog
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Children =
                 {
-                    FormSection("Details", _titleBox, _notesBox),
+                    saveError,
+                    FormSection("Details", _titleBox, notesGroup),
                     FormSection(
                         "Properties",
                         _dueBox,
@@ -153,26 +160,32 @@ public sealed class NewTaskDialog : ContentDialog
             if (title.Length == 0 || string.IsNullOrEmpty(laneId))
             {
                 args.Cancel = true;
+                _titleBox.Description = "Enter a title before saving.";
                 return;
             }
 
+            _titleBox.Description = string.Empty;
+            var due = _dueBox.Text.Trim();
+            if (due.Length > 0 && !DateOnly.TryParseExact(due, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsedDate))
+            {
+                args.Cancel = true;
+                saveError.Title = "Invalid due date";
+                saveError.Message = "Enter a valid date in YYYY-MM-DD format.";
+                saveError.IsOpen = true;
+                return;
+            }
+
+            var deferral = args.GetDeferral();
+            IsPrimaryButtonEnabled = false;
             try
             {
                 if (_editing is null)
                 {
-                    var snapshot = await Task.Run(() =>
-                        StoreClient.CreateTask(_storePath, laneId, title));
-                    var created = snapshot.Tasks
-                        .Where(task => task.LaneId == laneId && task.Title == title)
-                        .OrderByDescending(task => task.SortOrder)
-                        .FirstOrDefault();
-                    if (created is null)
-                    {
-                        args.Cancel = true;
-                        return;
-                    }
-
-                    SavedTask = await ApplyFieldsAsync(created, laneId);
+                    var request = BuildRequest(new TaskSummary { LaneId = laneId }, title, laneId);
+                    var atTop = AppPreferences.NewTasksAtTop;
+                    SavedTask = await Task.Run(() =>
+                        StoreClient.CreateTaskWithFields(_storePath, _projectId, laneId, request, atTop));
                 }
                 else
                 {
@@ -182,24 +195,19 @@ public sealed class NewTaskDialog : ContentDialog
                     SavedTask = snapshot.Tasks.FirstOrDefault(task => task.Id == _editing.Id) ?? _editing;
                 }
             }
-            catch
+            catch (Exception error)
             {
                 args.Cancel = true;
+                saveError.Title = "Could not save work item";
+                saveError.Message = error.Message;
+                saveError.IsOpen = true;
+            }
+            finally
+            {
+                IsPrimaryButtonEnabled = true;
+                deferral.Complete();
             }
         };
-    }
-
-    private async Task<TaskSummary> ApplyFieldsAsync(TaskSummary task, string laneId)
-    {
-        var request = BuildRequest(task, task.Title, laneId);
-        if (RequestIsDefault(task, request))
-        {
-            return task;
-        }
-
-        var snapshot = await Task.Run(() =>
-            StoreClient.SaveTask(_storePath, _projectId, task.Id, request));
-        return snapshot.Tasks.FirstOrDefault(t => t.Id == task.Id) ?? task;
     }
 
     private SaveTaskRequest BuildRequest(TaskSummary task, string title, string laneId)
@@ -216,6 +224,7 @@ public sealed class NewTaskDialog : ContentDialog
             DueDate = string.IsNullOrEmpty(due) ? null : due,
             LabelIds = SelectedLabelIds(),
             MoveToLaneId = laneId != task.LaneId ? laneId : null,
+            Expected = _editing,
         };
     }
 
@@ -231,23 +240,6 @@ public sealed class NewTaskDialog : ContentDialog
         }
 
         return ids;
-    }
-
-    private static bool RequestIsDefault(TaskSummary task, SaveTaskRequest request) =>
-        request.Title == task.Title
-        && request.Notes == task.Notes
-        && request.Priority == task.Priority
-        && request.Kind == task.Kind
-        && request.ModuleId == task.ModuleId
-        && request.DueDate == task.DueDate
-        && request.MoveToLaneId is null
-        && LabelIdsMatch(task.LabelIds, request.LabelIds);
-
-    private static bool LabelIdsMatch(IReadOnlyList<string> left, IReadOnlyList<string>? right)
-    {
-        var a = left.OrderBy(id => id).ToList();
-        var b = (right ?? []).OrderBy(id => id).ToList();
-        return a.SequenceEqual(b);
     }
 
     private static StackPanel FormSection(string title, params UIElement[] children)

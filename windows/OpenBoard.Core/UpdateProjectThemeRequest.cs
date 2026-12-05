@@ -8,7 +8,8 @@ public sealed class UpdateProjectThemeRequest
     public string ProjectId { get; set; } = string.Empty;
 
     [JsonPropertyName("theme_colors")]
-    public List<string> ThemeColors { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ThemeColors { get; set; }
 
     [JsonPropertyName("theme_intensity")]
     public long? ThemeIntensity { get; set; }

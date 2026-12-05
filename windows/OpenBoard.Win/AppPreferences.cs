@@ -85,6 +85,38 @@ internal static class AppPreferences
         }
     }
 
+    public static double SidebarWidth
+    {
+        get => Math.Clamp(LoadBlob().SidebarWidth ?? 248, 210, 320);
+        set { var blob = LoadBlob(); blob.SidebarWidth = Math.Clamp(value, 210, 320); SaveBlob(blob); }
+    }
+
+    public static double InspectorWidth
+    {
+        get => Math.Clamp(LoadBlob().InspectorWidth ?? 360, 280, 720);
+        set { var blob = LoadBlob(); blob.InspectorWidth = Math.Clamp(value, 280, 720); SaveBlob(blob); }
+    }
+
+    internal readonly record struct WindowPlacement(int X, int Y, int Width, int Height, bool Maximized);
+
+    public static WindowPlacement? SavedWindowPlacement
+    {
+        get
+        {
+            var blob = LoadBlob();
+            return blob.WindowX is int x && blob.WindowY is int y && blob.WindowWidth is int width && blob.WindowHeight is int height
+                ? new WindowPlacement(x, y, width, height, blob.WindowMaximized ?? false) : null;
+        }
+        set
+        {
+            var blob = LoadBlob();
+            blob.WindowX = value?.X; blob.WindowY = value?.Y;
+            blob.WindowWidth = value?.Width; blob.WindowHeight = value?.Height;
+            blob.WindowMaximized = value?.Maximized;
+            SaveBlob(blob);
+        }
+    }
+
     public static double PageFrameInset
     {
         get => Math.Clamp(LoadBlob().PageFrameInset ?? 12, 0, 32);
@@ -224,6 +256,12 @@ internal static class AppPreferences
         }
     }
 
+    public static bool ShowSidebarModulesAndLabels
+    {
+        get => LoadBlob().ShowSidebarModulesAndLabels ?? true;
+        set { var blob = LoadBlob(); blob.ShowSidebarModulesAndLabels = value; SaveBlob(blob); }
+    }
+
     public static bool SidebarModulesExpanded
     {
         get => LoadBlob().SidebarModulesExpanded ?? true;
@@ -279,6 +317,24 @@ internal static class AppPreferences
         }
     }
 
+    public static bool NewTasksAtTop
+    {
+        get => LoadBlob().NewTasksAtTop ?? false;
+        set { var blob = LoadBlob(); blob.NewTasksAtTop = value; SaveBlob(blob); }
+    }
+
+    public static bool AutomaticBackups
+    {
+        get => LoadBlob().AutomaticBackups ?? true;
+        set { var blob = LoadBlob(); blob.AutomaticBackups = value; SaveBlob(blob); }
+    }
+
+    public static long LastBackupUtc
+    {
+        get => LoadBlob().LastBackupUtc ?? 0;
+        set { var blob = LoadBlob(); blob.LastBackupUtc = value; SaveBlob(blob); }
+    }
+
     /// <summary>Hide done tasks completed before this UTC millis; null shows all.</summary>
     public static long? DoneCutoffUtcMillis()
     {
@@ -301,6 +357,13 @@ internal static class AppPreferences
     private sealed class PreferenceBlob
     {
         public bool? PageFrame { get; set; }
+        public double? SidebarWidth { get; set; }
+        public double? InspectorWidth { get; set; }
+        public int? WindowX { get; set; }
+        public int? WindowY { get; set; }
+        public int? WindowWidth { get; set; }
+        public int? WindowHeight { get; set; }
+        public bool? WindowMaximized { get; set; }
         public int? PageFrameInset { get; set; }
         public string? LaunchPage { get; set; }
         public string? LastProjectId { get; set; }
@@ -313,10 +376,14 @@ internal static class AppPreferences
         public bool? ShowLabelsOnCards { get; set; }
         public bool? ShowModuleOnCards { get; set; }
         public bool? SidebarPinsExpanded { get; set; }
+        public bool? ShowSidebarModulesAndLabels { get; set; }
         public bool? SidebarModulesExpanded { get; set; }
         public bool? SidebarLabelsExpanded { get; set; }
         public bool? CompactCardDensity { get; set; }
         public bool? ConfirmDeletes { get; set; }
+        public bool? NewTasksAtTop { get; set; }
+        public bool? AutomaticBackups { get; set; }
+        public long? LastBackupUtc { get; set; }
         public string? AppAppearance { get; set; }
     }
 }

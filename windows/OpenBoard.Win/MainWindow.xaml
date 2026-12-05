@@ -29,16 +29,16 @@
             x:Name="ShellMenuBar"
             Grid.Row="1"
             Background="Transparent">
-            <MenuBarItem Title="File">
-                <MenuFlyoutItem Click="OnMenuNewTaskClick" Text="New work item…" />
-                <MenuFlyoutItem Click="OnMenuNewProjectClick" Text="New project…" />
+            <MenuBarItem Title="File" AccessKey="F">
+                <MenuFlyoutItem Click="OnMenuNewTaskClick" Text="New work item…" AccessKey="N" KeyboardAcceleratorTextOverride="Ctrl+N" />
+                <MenuFlyoutItem Click="OnMenuNewProjectClick" Text="New project…" AccessKey="P" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuImportClick" Text="Import…" />
-                <MenuFlyoutItem Click="OnMenuExportClick" Text="Export…" />
+                <MenuFlyoutItem Click="OnMenuImportClick" Text="Import…" AccessKey="I" KeyboardAcceleratorTextOverride="Ctrl+Shift+I" />
+                <MenuFlyoutItem Click="OnMenuExportClick" Text="Export…" AccessKey="E" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuSettingsClick" Text="Settings…" />
+                <MenuFlyoutItem Click="OnMenuSettingsClick" Text="Settings…" AccessKey="S" />
             </MenuBarItem>
-            <MenuBarItem Title="Project">
+            <MenuBarItem x:Name="ProjectMenuBarItem" Title="Project" AccessKey="P">
                 <MenuFlyoutItem Click="OnMenuChangeIconClick" Text="Change icon…" />
                 <MenuFlyoutItem Click="OnMenuRenameProjectClick" Text="Rename…" />
                 <MenuFlyoutItem Click="OnMenuProjectSettingsClick" Text="Project settings…" />
@@ -48,24 +48,24 @@
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Click="OnMenuExportProjectClick" Text="Export project…" />
                 <MenuFlyoutItem Click="OnMenuArchivedTasksClick" Text="Archived work items…" />
-                <MenuFlyoutItem Click="OnMenuManageProjectsClick" Text="Manage projects…" />
+                <MenuFlyoutItem x:Name="ManageProjectsMenuItem" Click="OnMenuManageProjectsClick" Text="Manage projects…" KeyboardAcceleratorTextOverride="Ctrl+Alt+P" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Click="OnMenuArchiveProjectClick" Text="Archive project" />
                 <MenuFlyoutItem Click="OnMenuDeleteProjectClick" Text="Delete project…" />
             </MenuBarItem>
-            <MenuBarItem Title="Task">
-                <MenuFlyoutItem Click="OnMenuTaskOpenClick" Text="Open…" />
+            <MenuBarItem x:Name="TaskMenuBarItem" Title="Task" AccessKey="T">
+                <MenuFlyoutItem Click="OnMenuTaskOpenClick" Text="Open…" KeyboardAcceleratorTextOverride="Ctrl+O" />
                 <MenuFlyoutItem Click="OnMenuTaskRenameClick" Text="Rename" />
                 <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuTaskNextLaneClick" Text="Move to next lane" />
-                <MenuFlyoutItem Click="OnMenuTaskPrevLaneClick" Text="Move to previous lane" />
+                <MenuFlyoutItem Click="OnMenuTaskNextLaneClick" Text="Move to next lane" KeyboardAcceleratorTextOverride="Ctrl+]" />
+                <MenuFlyoutItem Click="OnMenuTaskPrevLaneClick" Text="Move to previous lane" KeyboardAcceleratorTextOverride="Ctrl+[" />
                 <MenuFlyoutItem Click="OnMenuTaskDoneClick" Text="Mark as done" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Click="OnMenuTaskArchiveClick" Text="Archive task" />
                 <MenuFlyoutItem Click="OnMenuTaskDeleteClick" Text="Delete task…" />
             </MenuBarItem>
-            <MenuBarItem x:Name="ViewMenuBarItem" Title="View">
-                <MenuFlyoutItem Click="OnMenuSearchClick" Text="Search…" />
+            <MenuBarItem x:Name="ViewMenuBarItem" Title="View" AccessKey="V">
+                <MenuFlyoutItem Click="OnMenuSearchClick" Text="Search…" KeyboardAcceleratorTextOverride="Ctrl+K" />
                 <MenuFlyoutSubItem x:Name="GoToProjectSubItem" Text="Go to project" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem Click="OnMenuHomeClick" Text="Home" />
@@ -81,9 +81,23 @@
                     x:Name="MenuTogglePageFrameItem"
                     Click="OnMenuTogglePageFrameClick"
                     Text="Hide page frame" />
-                <MenuFlyoutItem Click="OnMenuToggleSidebarClick" Text="Hide sidebar" />
+                <MenuFlyoutItem x:Name="MenuToggleSidebarItem" Click="OnMenuToggleSidebarClick" Text="Hide sidebar" KeyboardAcceleratorTextOverride="Ctrl+\" />
             </MenuBarItem>
         </MenuBar>
+
+        <Button
+            x:Name="ShowSidebarButton"
+            Grid.Row="1"
+            Margin="0,0,12,0"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center"
+            Visibility="Collapsed"
+            AutomationProperties.Name="Show sidebar"
+            ToolTipService.ToolTip="Show sidebar (Ctrl+\)"
+            Click="OnMenuToggleSidebarClick"
+            Style="{StaticResource BoardCircleButtonStyle}">
+            <FontIcon Glyph="&#xE700;" FontSize="14" />
+        </Button>
 
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
@@ -126,7 +140,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Stretch"
                         Click="OnPaletteShortcutClick"
-                        Style="{StaticResource SidebarGlassButtonStyle}">
+                        Style="{StaticResource SidebarSearchButtonStyle}">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock
                                 Foreground="{StaticResource SidebarSecondaryBrush}"
@@ -140,11 +154,14 @@
                         </Grid>
                     </Button>
 
-                    <StackPanel
-                        x:Name="SidebarNavList"
+                    <ScrollViewer
                         Grid.Row="2"
                         Margin="0,0,0,10"
-                        Spacing="2" />
+                        MaxHeight="260"
+                        HorizontalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="SidebarNavList" Spacing="2" />
+                    </ScrollViewer>
 
                     <StackPanel
                         x:Name="ProjectNavHost"
@@ -333,7 +350,46 @@
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch" />
                 </Border>
+                <Thumb
+                    x:Name="InspectorResizeHandle"
+                    Width="12"
+                    HorizontalAlignment="Left"
+                    Background="Transparent"
+                    IsTabStop="True"
+                    AutomationProperties.Name="Resize task panel"
+                    ToolTipService.ToolTip="Drag to resize task panel; use left or right arrow keys"
+                    DragStarted="OnInspectorResizeStarted"
+                    DragDelta="OnInspectorResize"
+                    DragCompleted="OnInspectorResizeCompleted"
+                    KeyDown="OnInspectorResizeKeyDown">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Grid Background="{TemplateBinding Background}">
+                                <Border Width="2" Margin="0,22" Background="{StaticResource OpenBoardDividerBrush}" CornerRadius="1" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
             </Grid>
+
+            <Thumb
+                x:Name="SidebarResizeHandle"
+                Grid.Column="0"
+                Width="10"
+                HorizontalAlignment="Right"
+                Background="Transparent"
+                AutomationProperties.Name="Resize sidebar"
+                ToolTipService.ToolTip="Drag to resize sidebar; use left or right arrow keys"
+                DragDelta="OnSidebarResize"
+                DragCompleted="OnSidebarResizeCompleted"
+                KeyDown="OnSidebarResizeKeyDown">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="{TemplateBinding Background}" />
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+
 
             <InfoBar
                 x:Name="ShellNotice"

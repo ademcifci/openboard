@@ -11,6 +11,7 @@ namespace OpenBoard.Core;
 [JsonSerializable(typeof(List<TaskChangeEntry>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(SaveTaskRequest))]
+[JsonSerializable(typeof(TaskSummary))]
 [JsonSerializable(typeof(List<TaskSummary>))]
 [JsonSerializable(typeof(List<PinSummary>))]
 internal partial class StoreJsonContext : JsonSerializerContext;
