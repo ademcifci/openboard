@@ -6,6 +6,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "test-app.ps1")
+Stop-StaleTestApp
 $windows = Split-Path $PSScriptRoot -Parent
 Set-Location $windows
 
@@ -53,10 +55,12 @@ if (-not $SkipUi) {
             $env:OPENBOARD_NAV_SELFTEST_LOG = Join-Path $testRoot "navigation-$theme-$width.log"
             Write-Host "Navigation and dialog self-test ($theme, width $width)…"
             $nav = Start-Process -FilePath $ui -PassThru -WindowStyle Hidden
+            Register-TestApp $nav
             if (-not $nav.WaitForExit(35000)) {
                 Stop-Process -Id $nav.Id -Force
                 throw "Board navigation self-test timed out after 35 s"
             }
+            Unregister-TestApp
             if ($nav.ExitCode -ne 0) {
                 throw "Board navigation self-test failed (exit $($nav.ExitCode)). See $env:OPENBOARD_NAV_SELFTEST_LOG"
             }
@@ -67,9 +71,11 @@ if (-not $SkipUi) {
 
     Write-Host "UI launch (${UiSeconds}s)…"
     $p = Start-Process -FilePath $ui -PassThru -WindowStyle Hidden
+    Register-TestApp $p
     Start-Sleep -Seconds $UiSeconds
     if (-not $p.HasExited) {
         Stop-Process -Id $p.Id -Force
+        Unregister-TestApp
         Write-Host "UI still running after $UiSeconds s (ok)."
     }
     else {
@@ -81,6 +87,7 @@ if (-not $SkipUi) {
 
 Write-Host "Smoke passed."
 } finally {
+    Stop-StaleTestApp
     $env:LOCALAPPDATA = $previousLocalAppData
     $env:OPENBOARD_PREFERENCES_DIR = $previousPreferencesDir
     $env:OPENBOARD_NAV_SELFTEST = $previousSelfTest

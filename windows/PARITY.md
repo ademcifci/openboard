@@ -119,7 +119,7 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 | Daily automatic backups, show backups | no | Windows-native (Windows only) | `Backups.cs`, `AppSettingsDialog.cs` | BackupCheck |
 | Unreadable data file at startup: blocking dialog (Try again, Show in Explorer, Quit) | n/a | Windows-native | `MainWindow.xaml.cs` (`LoadProjectsOrExplainAsync`) | BackupCheck (damaged file fails to load and stays untouched); dialog Manual only |
 | Stale saves are refused | yes | Same | `Backups.cs`, core | BackupCheck |
-| Pick up writes from CLI/agents while open | polls data_version | Unchecked | `AppSession.cs` | win-smoke (CLI) |
+| Pick up writes from CLI/agents while open | polls data_version | **Unreliable**: a task added with the `openboard` command appeared once in about 0.6 s and other times not within 10 s. The Windows core opens a fresh connection for every call (`core/src/ffi.rs`, `with_store`), and SQLite says `PRAGMA data_version` only means something on one long-lived connection. | `AppSession.cs`, `MainWindow.xaml.cs` (`OnStorePollTick`), `core/src/ffi.rs` | none yet (a check was written and dropped; see the notes) |
 
 ## Settings
 
@@ -165,4 +165,4 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 Missing: none known.
 
 Unchecked:
-- Pick up writes from CLI/agents while the app is open.
+- Pick up writes from CLI/agents while the app is open: unreliable, see the row under Import, export, backups. Likely fix: give the poll a change token that works across connections (or keep one connection open for it).

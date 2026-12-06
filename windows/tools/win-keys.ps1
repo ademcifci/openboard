@@ -5,6 +5,8 @@
 param([switch]$Debug)
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "test-app.ps1")
+Stop-StaleTestApp
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type -Namespace Ob -Name Win -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(int flags, int x, int y, int data, System.IntPtr extra);
@@ -85,6 +87,7 @@ try {
 
     Push-Location $out
     $app = Start-Process -FilePath $ui -PassThru
+    Register-TestApp $app
     Pop-Location
     $end = [DateTime]::Now.AddSeconds(30)
     while ($app.MainWindowHandle -eq 0 -and [DateTime]::Now -lt $end) { Start-Sleep -Milliseconds 300; $app.Refresh() }
@@ -251,6 +254,7 @@ try {
 }
 finally {
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+    Unregister-TestApp
     $env:LOCALAPPDATA = $saved.L
     $env:OPENBOARD_PREFERENCES_DIR = $saved.P
 }
