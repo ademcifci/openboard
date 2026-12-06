@@ -6,14 +6,20 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 - **Windows status**: `Same` (equivalent behavior, code found), `Windows-native` (different on purpose, code found),
   `Missing` (Mac has it, Windows does not), `Skipped by design`, `Unchecked` (not looked at in code yet).
 - Same / Windows-native were only written after finding the code under `windows/OpenBoard.Win/`.
-- **How tested**: `cargo test` (core rules), `win-keys` (`tools/win-keys.ps1`, real keystrokes via UI Automation),
-  `PresetCheck`, `BackupCheck`, `win-smoke` (`tools/win-smoke.ps1`), or `Manual only`.
-- Win-keys covers only: Ctrl+, (and not twice), Ctrl+K and Esc, Alt+1, right-click a card (does nothing), clicking the
-  selected card's title (renames), the card `...` menu items, Delete (asks first, Esc keeps), Delete in the title field
-  (does nothing), F2 (moves the cursor into the title field).
+- **How tested**: `cargo test` (core rules), `win-keys` (`tools/win-keys.ps1`, real keystrokes and clicks via UI
+  Automation), `PresetCheck` (pure logic: due presets, PATH, checklist and list-continuation rules), `BackupCheck`
+  (backups, stale saves, a damaged data file), `win-smoke` (`tools/win-smoke.ps1`: build, CLI, and the in-app
+  self-test of navigation, dialogs, notes, shell layout), `win-installers` (`tools/win-installers.ps1`: real
+  installs, upgrades and uninstalls), or `Manual only`.
+- Win-keys covers: Ctrl+, (and not twice), Ctrl+K and Esc, Alt+1, right-click on a card (does nothing), clicking the
+  selected card's title (renames), the palette's task commands, the card `...` menu items, Delete (asks first, Esc
+  keeps) and Delete in the title field (does nothing), F2, ticking a checklist box saves the note, the small round
+  buttons are square, Enter continues lists, and a task added with the command line appears.
 - Rows were checked by reading code, not by running every feature; `Manual only` means no automated test exists.
+  The tests drive the real mouse and keyboard, so leave the machine alone while `win-keys` runs.
 - Not yet built or run: the ARM64 build (`build.ps1 -Arch arm64`); this machine is x64 with no ARM64 Rust target.
-- Mac source: `AGENTS.md`, `Sources/OpenBoard/*.swift`. Windows source: `windows/OpenBoard.Win`.
+  The installers are unsigned and were tested only on x64, for the current user.
+- Mac source: `mac-reference/AGENTS.md`, `mac-reference/Sources/OpenBoard/*.swift`. Windows source: `windows/OpenBoard.Win`.
 
 ## Navigation
 
@@ -93,6 +99,8 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 | Markdown editor with Live Preview (hides markup off the caret line) | yes | Windows-native (editor with toolbar plus rendered preview) | `LiveMarkdownNotesControl.cs`, `MarkdownPreview.cs` | Manual only |
 | Bold / italic shortcuts | Cmd+B / Cmd+I | Same (Ctrl+B / Ctrl+I) | `LiveMarkdownNotesControl.cs` | Manual only |
 | Headings, quote, checklist, inline code buttons | no toolbar | Windows-native | `LiveMarkdownNotesControl.cs` | Manual only |
+| Enter continues a list or quote (bullets; numbers that count up; a fresh unticked checkbox; `>`), splits an item with its marker, and ends the list on an empty item | not found in the Mac editor (`Markdown.swift`) | Windows-native (extra) | `ListContinuation.cs`, `LiveMarkdownNotesControl.cs` | PresetCheck (31 cases); win-keys (real Enter presses, saved note read back) |
+| Markdown styled in place while typing, with markers hidden off the caret line | yes | Skipped: prototyped on a `RichEditBox` with Markdig and dropped. Worked: plain-text round trip, hidden markers, typing (3-4 ms a character on 2,000 lines), own undo. Blocked by the first styling of a 2,000-line note (20 s or more: about 1 ms per formatting call). Not shipped; see `next-session.md` | n/a | n/a |
 | Fenced code panel with language label, copy button and syntax colors (light and dark) | yes | Same (in the preview; a regex tokenizer, fewer languages than the Mac) | `MarkdownPreview.cs` (`BuildCodeFence`, `AppendCode`) | win-smoke (in-app self-test checks the text and that color is applied) |
 | Checklist boxes you can click (real check boxes in the preview; the click rewrites the note and autosaves) | yes | Windows-native | `MarkdownPreview.cs`, `ChecklistText.cs`, `LiveMarkdownNotesControl.cs` | PresetCheck (line rewrite); win-keys (tick a box, note saved) |
 | Links (http/https), strikethrough, horizontal rules | yes | Same | `MarkdownPreview.cs` | win-smoke (in-app self-test) |
@@ -133,6 +141,7 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 | Appearance: light/dark/system | yes | Windows-native (one window appearance setting) | `WindowAppearance.cs`, `AppSettingsDialog.cs` | win-smoke (light and dark runs) |
 | Shortcuts list in Settings | no | Windows-native | `AppSettingsDialog.cs` ("Shortcuts") | Manual only |
 | Data file: show in Explorer | no | Windows-native | `AppSettingsDialog.cs`, `MainWindow.ShowStoreInExplorer` | Manual only |
+| Error and confirmation notices | n/a (not compared) | Windows-native: a compact one-line notice floating in the title bar's empty middle, so nothing moves and no button is covered; errors stay until closed with the X, confirmations go after 6 s; the tooltip has the full text | `ShellNoticeBar.xaml(.cs)`, `MainWindow.xaml.cs` (`UpdateNoticePlacement`) | win-smoke self-test (page does not move, no overlap with the menu or window buttons, close button clickable, its area drags the window again once closed); look at it by eye once |
 
 ## Agents and CLI
 
@@ -140,7 +149,7 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 |---|---|---|---|---|
 | `openboard` command (JSON output, same rules) | yes | Same (shared Rust core) | `windows/build.ps1` ships `openboard.exe` | win-smoke (CLI) |
 | `openboard mcp` server | yes | Same (shared core) | same binary | win-smoke (CLI) |
-| Put CLI on PATH | build.sh links ~/.local/bin | Windows-native (button in Settings) | `CliPath.cs`, `AppSettingsDialog.cs` | PresetCheck (PATH logic) |
+| Put CLI on PATH | the Mac build.sh links ~/.local/bin | Windows-native (button in Settings) | `CliPath.cs`, `AppSettingsDialog.cs` | PresetCheck (PATH logic) |
 | Default store location | `~/Library/Application Support` | Windows-native | `AppSession.cs` | win-smoke |
 
 ## Keyboard shortcuts
@@ -160,8 +169,30 @@ guidance and skips Mac-only features on purpose. This list shows where the two d
 | Next/previous tab or lane via Ctrl+[ and Ctrl+] | no | Windows-native (accelerators on OEM keys) | `MainWindow.xaml.cs` | Manual only |
 | Mac gestures (two-finger swipe, overscroll "+" page) | yes | Skipped by design | n/a | n/a |
 
+## Distribution and releases
+
+| Feature | Mac | Windows status | Where on Windows | How tested |
+|---|---|---|---|---|
+| Installer | DMG, drag into Applications | Windows-native: `OpenBoard-Setup.exe` (Inno Setup): per user, no administrator rights, Start menu shortcut and optional desktop one, uninstaller in Settings > Apps, upgrades in place, shows the MIT license, keeps projects on uninstall. The name has no version, so `releases/latest/download/OpenBoard-Setup.exe` always works | `installer/OpenBoard.iss`, `package.ps1 -Installer` | win-installers (install, shortcut, Apps entry, app starts, re-run upgrades, uninstall) |
+| MSI for deployment tools | n/a | Windows-native: per-user `OpenBoard-<version>-win-x64.msi` (WiX 5 from NuGet), `msiexec /i <file> /qn`; a newer one upgrades an older, an older is refused; no wizard. Four WiX checks are suppressed (reasons in the project file) | `installer/msi`, `package.ps1 -Msi` | win-installers (install, newer upgrades with one entry, older refused, uninstall leaves nothing) |
+| Portable zip | n/a | Windows-native: `OpenBoard-<version>-win-x64.zip` | `package.ps1` | Unzipped and launched by hand once |
+| Release version | Cargo and tags (0.1.0) | `windows/VERSION` (0.2.0), read by `package.ps1`; nothing stamps it into the program, so the app has no "About" version | `VERSION`, `package.ps1` | win-installers (the MSI file name matches the version Windows reports) |
+| winget | n/a | Template only: needs the real release URL and installer SHA256 | `dist/winget/OpenBoard.Wininstaller.yaml` | n/a |
+| Code signing or notarization | not notarized (README) | Not signed: SmartScreen may warn on first run | n/a | n/a |
+| Updates | "in a later release" | None: download the new installer; it upgrades in place | n/a | n/a |
+
 ## Gaps
 
-Missing: none known.
+Missing: none known. Unchecked in code: none known. Skipped on purpose: see the "Skipped by design" rows, and the
+in-place Markdown styling prototype above.
 
-Unchecked: none known.
+Not parity, but still open (details and next steps in `next-session.md`):
+
+- **Never tried by hand:** the card menu's Labels, Pin, Rename and Delete items; dragging a pinned item to reorder;
+  running the palette's commands (only that they are listed is tested); the due-date presets on screen; clicking the
+  notice's close button; the new notice and card buttons at 800 x 600 and 150 % scaling.
+- **Releases:** no GitHub release is published, so the README's Windows download link does not work yet; the
+  installers are unsigned; the winget manifest still has placeholders.
+- **Not measured or built:** idle CPU and memory of the Windows app; the ARM64 build; an all-users install.
+- **Code:** no C# tests over the real Rust core (only the check tools); `MainWindow.xaml.cs` is very large (a
+  refactor, not a fix).

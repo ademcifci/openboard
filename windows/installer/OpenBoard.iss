@@ -19,9 +19,9 @@ AppName=OpenBoard
 AppVersion={#AppVersion}
 AppVerName=OpenBoard {#AppVersion}
 AppPublisher=OpenBoard contributors
-AppPublisherURL=https://github.com/ademcifci/openboard
-AppSupportURL=https://github.com/ademcifci/openboard/issues
-AppUpdatesURL=https://github.com/ademcifci/openboard/releases
+AppPublisherURL=https://github.com/ademcifci/openboard-win
+AppSupportURL=https://github.com/ademcifci/openboard-win/issues
+AppUpdatesURL=https://github.com/ademcifci/openboard-win/releases
 AppComments=The Windows version of OpenBoard, created by igorsyrbu (https://github.com/igorsyrbu/openboard)
 ; Installs for the current user, no administrator needed (the setup offers all users if you ask for it).
 PrivilegesRequired=lowest

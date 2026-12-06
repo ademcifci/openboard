@@ -7,14 +7,14 @@ PackageLocale: en-US
 Publisher: OpenBoard contributors
 PackageName: OpenBoard
 License: MIT
-LicenseUrl: https://github.com/ademcifci/openboard/blob/main/LICENSE
-PublisherUrl: https://github.com/ademcifci/openboard
+LicenseUrl: https://github.com/ademcifci/openboard-win/blob/main/LICENSE
+PublisherUrl: https://github.com/ademcifci/openboard-win
 ShortDescription: Local project manager for one person (Kanban, SQLite, agent-friendly). The Windows version of OpenBoard by igorsyrbu.
 Installers:
   - Architecture: x64
     InstallerType: inno
     Scope: user
-    InstallerUrl: https://github.com/ademcifci/openboard/releases/download/v0.0.0/OpenBoard-Setup.exe
+    InstallerUrl: https://github.com/ademcifci/openboard-win/releases/download/v0.0.0/OpenBoard-Setup.exe
     InstallerSha256: REPLACE_AFTER_PACKAGE
 ManifestType: singleton
 ManifestVersion: 1.6.0

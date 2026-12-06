@@ -1,27 +1,52 @@
 # Next session
 
-OpenBoard's Windows port has the main project, board, task, search, import/export, backup and CLI workflows. Keep the app native to Windows: do not reproduce macOS-only gestures or window styling. The user considers Markdown complete for now and does not want a web-based editor or further icon work. Keep Windows CI manual-only; do not add automatic CI triggers.
+OpenBoard for Windows (release version in `windows/VERSION`, now 0.2.0) covers the Mac app's features: `windows/PARITY.md` lists every one, where it lives on Windows, and how it is tested. Keep the app native to Windows: do not reproduce macOS-only gestures or window styling (`CLAUDE.md`: Opus plans, Sonnet implements). The user does not want a web-based editor or further icon work (the app icon is the Mac's Columns style, done). Keep Windows CI manual-only; do not add automatic CI triggers. The READMEs credit Igor Syrbu (`igorsyrbu/openboard`), who created OpenBoard; keep that.
+
+## Done since the last handoff
+
+- Cards: a **...** button (top right) opens the task menu (Open editor, Rename, Mark done, Status, Priority, Type, Labels, Pin, Copy ID, Archive, Delete); right-click does nothing. Click the selected card's title to rename; drag pinned items to reorder.
+- Command palette runs task commands (shown only while a task is selected) and project and view commands. New shortcuts: Alt+1-9, Ctrl+, F2, Delete. Due-date presets, lane "Counts as", Copy ID in the panel.
+- Notes: checklist boxes in the preview are real check boxes that save; **Enter continues lists and quotes** (and ends a list on an empty item).
+- Shell notices (errors, "Export saved") float in the title bar (`ShellNoticeBar`), so nothing moves and no button is covered.
+- Startup shows a "Can't open your data" dialog instead of an empty app. Settings: Show in Explorer, Add openboard to PATH.
+- **Core fix:** the app now notices changes made by the `openboard` command or agents reliably (`core/src/ffi.rs`, `watched_data_version`).
+- **Releases:** `windows/VERSION`; `package.ps1 [-Installer] [-Msi]` builds the zip, `OpenBoard-Setup.exe` (Inno Setup) and a per-user MSI. All installers are per user, no administrator rights, and keep projects on uninstall.
+- Warnings are errors; an ARM64 build is wired up (`build.ps1 -Arch arm64`) but never built.
+- **Repository is Windows-only.** The Mac app (SwiftUI sources, `build.sh`, `Package.swift`, the Mac tools, the website `site/`, and the Mac release and website workflows) was archived with `git mv` into `mac-reference/`, reference only (see its README); its code map moved to `mac-reference/AGENTS.md`. `core/`, `samples/`, `LICENSE` and the root `AGENTS.md` stay: the core is shared, and `core/src/agent.rs` embeds `AGENTS.md`. Nothing in `windows/` or `core/` depends on the archive.
+- Docs: the README is now Windows-first (credit to Igor Syrbu kept at the top), plus `windows/PARITY.md`, `CONTRIBUTING.md`, `CLAUDE.md` (rule 3: never edit or build `mac-reference/`) and this file.
 
 ## Pick up next
 
-1. Verify the new Home page, dialog layouts and resizable sidebar/task panel interactively on Windows, including pointer and keyboard resizing, focus return, and narrow windows. The inspector width is stored in Windows preferences.
-2. Do a hands-on accessibility pass with Narrator, Windows contrast themes and enlarged system text. Automated checks cover selected contrast pairs and common dialogs, not every screen or control state.
-3. Investigate the intermittent task-panel conflict-reload failure observed once during the dialog capture suite. Later runs passed, so the cause is not established; retain the existing draft and external-change safety checks.
-4. Complete a practical workflow pass for board and list dragging across lanes, import merge/replace, backup restore, and external CLI edits. Do not use the real store for destructive tests.
+1. **Publish release 0.2.0.** No GitHub release exists, so the README's "Download for Windows" link returns 404. No workflow builds or publishes releases any more (the Mac one is parked in `mac-reference/github-workflows/`, so pushing a tag no longer starts anything), so create it by hand: `gh release create v0.2.0` on `ademcifci/openboard-win` with `OpenBoard-Setup.exe`, the MSI and the zip (build them with `.\package.ps1 -Installer -Msi`, then run `.\tools\win-installers.ps1`). Fill the placeholders in `windows/dist/winget/OpenBoard.Wininstaller.yaml` (URL, SHA256) if you want winget. The installers are unsigned (SmartScreen may warn); code signing needs a certificate.
+2. **Hands-on pass** over what only automation could not judge (list below), at 100, 125 and 150 % scaling, light and dark.
+3. **Measure** the Windows app's idle CPU and memory and its installed size; the README says they are not measured yet.
+4. **Accessibility pass** with Narrator, Windows contrast themes and enlarged system text. Automated checks cover selected contrast pairs and common dialogs only.
+5. **C# tests over the real Rust core** (an xunit project). Today there are only check tools (`PresetCheck`, `BackupCheck`) and the in-app self-test.
+6. **Refactor `MainWindow.xaml.cs`** (about 3,600 lines; state would move into a model that can be tested without the UI). Only when it grows further; it is a refactor, not a fix.
+7. Practical workflow pass for board and list dragging across lanes, import merge and replace, backup restore. Do not use the real store for destructive tests.
 
-## Still unverified by hand (after the UX review)
+**Dropped, do not resume unless the user asks:** styling Markdown in place while typing (Obsidian-style) on a `RichEditBox` with Markdig. It worked for the round trip, hidden markers, undo (own stack; the control's records every formatting pass) and typing (3-4 ms a character), but the first styling of a 2,000-line note took 20 s or more because each formatting call costs about 1 ms. If revisited: skip styling above about 300 lines, use fewer calls (one pre-built format per run), and look at it on screen first.
 
-- Alt access keys on the title-bar menu, and double-click maximise on the title bar (smoke only checks the passthrough rect).
-- A real Enter keystroke in the new task title (smoke calls the same submit path).
-- The 800 x 600 effective minimum window size at 150 % scaling and when moving between monitors (only 125 % was run).
-- The open label-colour flyout on Labels, and the labels flyout in the task panel.
-- Narrator and Windows contrast themes (see item 2).
+## Still unverified by hand
+
+- The card menu's Labels, Pin, Rename and Delete; pin drag-reorder; the palette's commands (only that they are listed is tested); the due-date presets on screen.
+- The notice: its look, and clicking its close button (the self-test checks the clickable region, not a real click). The card and add-label buttons at 800 x 600 and 150 %.
+- Alt access keys on the title-bar menu and double-click maximise; a real Enter in the new task title; the open label-colour flyout.
+- Installers: an all-users install, ARM Windows, and what SmartScreen says on a downloaded copy.
+
+## Gotchas learned
+
+- **UI tests use the real mouse and keyboard.** Leave the machine alone while `win-keys.ps1` runs; steps fail if something else takes focus (it refuses to type then). `tools/test-app.ps1` records the test copy's process and closes it on cleanup or at the next run, and never closes an app you started. The task panel refuses to switch tasks until autosave (about 2 s) has run, so tests wait. The notes-autosave self-test failed once under load and passed on rerun.
+- **Change detection:** SQLite's `PRAGMA data_version` only means something on a connection that stays open. The Windows FFI opens a new connection per call, so one long-lived connection per store is kept just for that pragma. Do not "simplify" it away; `board_version_changes_when_another_connection_writes_and_only_then` guards it.
+- **MSI:** WiX's up-to-date check ignores a changed version, so `package.ps1` clears `installer/msi/bin` and `obj` first. A per-user package must spell out `%LOCALAPPDATA%\Programs` (the Program Files folders were not redirected and the install failed). ICE03, ICE38, ICE64 and ICE91 are suppressed, with reasons in the project file; `win-installers.ps1` is what proves it installs.
+- **Title bar:** the `TitleBar` control measures its clickable regions once, so the notice is a separate element with its own clickable region added only while open (`UpdateNoticePlacement`). Putting it in `TitleBar.Content` leaves its close button unclickable and, once closed, stops the window dragging.
+- The README has no screenshot: the old one was the Mac app's. Take a Windows one (a project with the sample data, light or dark) and add it under the title.
+- Shell windows and layouts are checked at 800 x 600 effective pixels (the minimum); do not design below it.
 
 ## Local checks
 
-- From `windows/`, run `.\build.ps1 -Run` to build and launch the x64 app.
-- Run `powershell.exe -ExecutionPolicy Bypass -File .\tools\win-smoke.ps1` for the isolated UI and CLI checks. Set `OPENBOARD_UI_CAPTURE_DIR` to an existing empty directory to capture Home, board, task panel and common dialogs in light/dark and wide/narrow layouts; the dialog gallery runs only when capture is enabled.
-- From `core/`, run `cargo test` for shared-core rules.
-- Run `dotnet run --project windows/tools/BackupCheck/BackupCheck.csproj` for isolated backup, restore and task-conflict checks.
+- From `windows/`: `.\build.ps1 -Run` builds and launches; `.\tools\win-smoke.ps1` builds and runs the isolated CLI and in-app self-tests (set `OPENBOARD_UI_CAPTURE_DIR` to an existing empty directory to capture screenshots in light and dark); `.\tools\win-keys.ps1 -Debug` drives the built app with real keys and clicks (build first); `dotnet run --project tools\PresetCheck` and `tools\BackupCheck` run the pure-logic and backup checks.
+- Releases: `.\package.ps1 -Installer -Msi` (Inno Setup 6+ for the `.exe`), then `.\tools\win-installers.ps1`, which really installs, upgrades and uninstalls both installers and refuses to run if OpenBoard is already installed.
+- From `core/`: `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`.
 
-The smoke tests use temporary stores and preferences. Generated Windows build output under `windows/artifacts/`, `bin/`, `obj/` and `runtimes/` is not source and is ignored.
+The tests use temporary stores and preferences and never touch your real data. Generated output under `windows/artifacts/`, `bin/`, `obj/`, `runtimes/` and `windows/dist/*.zip|exe|msi` is not source and is ignored.

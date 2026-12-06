@@ -1,6 +1,6 @@
 # Draws the OpenBoard app icon and writes every icon file the Windows app uses.
 # The artwork is the Mac app's standard icon (the "Columns" style, light look) from
-# Sources/OpenBoard/AppIconArt.swift: a white tile with three black rounded bars, on a 100 x 100 grid
+# mac-reference/Sources/OpenBoard/AppIconArt.swift: a white tile with three black rounded bars, on a 100 x 100 grid
 # scaled to 58 % of the tile. Run from Windows PowerShell:  powershell -File tools\make-icon.ps1
 param([switch]$Dark)   # the Mac app's dark look: black tile, white bars
 

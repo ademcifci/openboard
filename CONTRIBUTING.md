@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. OpenBoard is kept small on purpose: one person's projects, on their Mac, with
+Thanks for helping. OpenBoard is kept small on purpose: one person's projects, on their Windows PC, with
 no accounts or servers. Changes that keep it lean are the easiest to take.
 
 ## Before you start
@@ -12,23 +12,28 @@ no accounts or servers. Changes that keep it lean are the easiest to take.
 
 ## Making a change
 
-1. Build it: `./build.sh --open` (see [Build from source](README.md#build-from-source)).
+1. Build it: from `windows/`, run `.\build.ps1 -Run` (see [Build from source](README.md#build-from-source)).
 2. Rules and data changes go in the Rust core (`core/`), each with a test: `cd core && cargo test`.
 3. A new stored field needs a migration appended to `MIGRATIONS` in `core/src/db.rs`, so existing
    data keeps loading.
-4. UI changes: run `tools/snap.sh` and look at the light and dark screenshots in
-   `/tmp/OpenBoard-shots/`.
-5. Every new action gets a menu item and a keyboard shortcut (`Sources/OpenBoard/AppCommands.swift`).
+4. UI changes: run `.\tools\win-smoke.ps1` and `.\tools\win-keys.ps1 -Debug` from `windows/`, and look at the
+   result on screen in light and dark. The second one drives the real mouse and keyboard, so leave the
+   machine alone while it runs.
+5. Every new action gets a menu item and a keyboard shortcut.
+
+The Windows app follows Windows conventions and does not copy the Mac app's interface;
+[windows/PARITY.md](windows/PARITY.md) says where the two differ. The original Mac code is kept in
+[mac-reference/](mac-reference/README.md) for reading only: please don't send changes to it.
 
 The second half of `AGENTS.md` (Working on OpenBoard's code) is the map of the code and its rules;
 it's written for AI agents, and it's just as useful for people.
 
-Tests and snapshots use a store in `/tmp`; they never touch your real data.
+The tests use temporary stores and preferences; they never touch your real data.
 
 ## Pull requests
 
 - One change per pull request, with a sentence on why.
-- `cargo test` passes and `./build.sh` builds without warnings.
+- `cargo test` passes and `windows\build.ps1` builds without warnings (it treats warnings as errors).
 - The release notes are written from pull request titles, so make yours read well as a line in a
   changelog: "Add due-date reminders", not "fix stuff".
 

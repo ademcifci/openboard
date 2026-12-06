@@ -19,8 +19,8 @@
 
     <Icon Id="AppIcon.ico" SourceFile="$(SourceDir)\Assets\AppIcon.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ademcifci/openboard" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/ademcifci/openboard/issues" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ademcifci/openboard-win" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/ademcifci/openboard-win/issues" />
     <Property Id="ARPCOMMENTS" Value="The Windows version of OpenBoard, created by igorsyrbu (https://github.com/igorsyrbu/openboard)" />
 
     <!-- Spelled out: a per-user package does not reliably redirect the Program Files folders (a first version

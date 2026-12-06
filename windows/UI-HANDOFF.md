@@ -64,7 +64,21 @@ This is not yet a completed visual system. Some screens still mix default WinUI 
 - **Minimum window size is 800 x 600 effective pixels** (presenter minimum = round(800 x DPI scale) x round(600 x DPI scale), re-applied when the scale changes; restore is clamped to it). Do not design below it; narrow-layout code stays. The smoke captures run at that size.
 - Added smoke checks: notes preview/edit swap with autosave, title-bar passthrough region, new task dialog fits unscrolled, window minimum equals the scaled size.
 - Not verified by hand: Alt access keys, double-click maximise, a real Enter keystroke in the new task title, minimum size at 150 % and across monitors, the open label-colour flyout, Narrator and contrast themes.
-- Remaining high-priority work: per-project theme screenshots, list-drag QA across lanes, acceptance walkthrough sign-off.
+- Remaining high-priority work (as of Dec 2025): per-project theme screenshots, list-drag QA across lanes, acceptance walkthrough sign-off. The current list is in `next-session.md`.
+
+### Progress log (Dec 2026: parity review, installers)
+
+Driven by a review of another Windows port (a feature checklist and test script, no code copied) and by hands-on feedback. Details and test coverage per feature are in `PARITY.md`; open items are in `next-session.md`.
+
+- **Cards:** actions moved from a right-click menu to a **...** button at the top right (`BoardPage.Menu.cs`: Open editor, Rename, Mark done, Status, Priority, Type, Labels, Pin, Copy ID, Archive, Delete). Right-click and middle-click do nothing (`OnTaskCardPressed` reacts to the primary button only). Click the selected card's title to rename; drag pinned items to reorder; Copy ID in the task panel. The add-label "+" and the card "..." are explicit 28 px (the button styles force a 36 px minimum that otherwise wins).
+- **Commands and shortcuts:** the palette lists task commands only while a task is selected, plus project and view commands (`PaletteCommands`, `TryRunShellPaletteCommandAsync`). Alt+1-9, Ctrl+, F2, Delete (guarded by `IsTyping()` so Delete in a text box never deletes the task). Due-date presets (`DuePresets.cs`), lane "Counts as".
+- **Notes:** the preview's checklist boxes are real check boxes (`MarkdownPreview`, `ChecklistText.cs`); Enter continues lists and quotes (`ListContinuation.cs`, hooked in `LiveMarkdownNotesControl`).
+- **Shell:** the sidebar's nav list takes the free height inside a project (it was capped at 260 px and clipped); board status messages float at the bottom of the board instead of overlapping the filter banner; shell notices (`ShellNoticeBar`) float in the title bar's empty middle with their own clickable region (`UpdateNoticePlacement`), so nothing moves and nothing is covered. Startup shows a blocking "Can't open your data" dialog when the store cannot be read.
+- **Settings:** Show in Explorer for the data file; Add openboard to PATH (`CliPath.cs`).
+- **Core:** the Windows FFI's change token now comes from one long-lived connection per store (`core/src/ffi.rs`), so the app reliably picks up writes from the command line and agents.
+- **Build and release:** warnings are errors; ARM64 wired up but never built; the app icon is the Mac's Columns icon (`tools/make-icon.ps1`, embedded in the exe); `windows/VERSION`; `package.ps1 [-Installer] [-Msi]` builds the zip, an Inno Setup installer and a per-user MSI.
+- **Tests added:** `tools/win-keys.ps1` (real keys and clicks through UI Automation), `tools/win-installers.ps1` (real installs), `tools/PresetCheck` (pure logic), `tools/test-app.ps1` (closes test copies of the app), more in-app self-test checks, and Rust tests for the change token.
+- **Tried and dropped:** styling Markdown in place on a `RichEditBox` (see `next-session.md` for the measurements).
 
 ## Non-negotiable direction
 
@@ -97,7 +111,9 @@ This is not yet a completed visual system. Some screens still mix default WinUI 
 - Board rendering: `OpenBoard.Win/BoardPage.xaml`, `BoardPage.xaml.cs`
 - Board drag: `OpenBoard.Win/BoardPage.Drag.cs`
 - Task inspector: `OpenBoard.Win/TaskPanelPage.xaml`, `TaskPanelPage.xaml.cs`
-- Markdown: `OpenBoard.Win/LiveMarkdownNotesControl.cs`, `MarkdownPreview.cs`
+- Markdown: `OpenBoard.Win/LiveMarkdownNotesControl.cs`, `MarkdownPreview.cs`, `ChecklistText.cs`, `ListContinuation.cs`
+- Card menu: `OpenBoard.Win/BoardPage.Menu.cs`; shell notice: `ShellNoticeBar.xaml(.cs)`; due presets and PATH: `DuePresets.cs`, `CliPath.cs`
+- Installers: `installer/OpenBoard.iss` (Inno Setup), `installer/msi/` (WiX), `package.ps1`, `VERSION`; tests in `tools/`
 - Home: `OpenBoard.Win/MainPage.xaml`, `MainPage.xaml.cs`
 - Shared styles: `OpenBoard.Win/Themes/AppTheme.xaml`, `ControlStyles.xaml`
 - Design helpers: `OpenBoard.Win/Design/`
@@ -106,7 +122,9 @@ This is not yet a completed visual system. Some screens still mix default WinUI 
 
 ### macOS behavior references
 
-- Shell: `Sources/OpenBoard/ContentView.swift`
+The Mac app's code is archived in `mac-reference/` (reference only). These files are in `mac-reference/Sources/OpenBoard/`:
+
+- Shell: `ContentView.swift`
 - Sidebar/navigation: `SidebarView.swift`, `Pins.swift`, `SpaceBar.swift`
 - Board/list: `ProjectView.swift`, `BoardView.swift`, `BoardDrag.swift`
 - Cards/chips: `TaskParts.swift`, `Theme.swift`
@@ -554,6 +572,6 @@ The Windows UI is complete only when all are true:
 - Keep `AppSession` as the shared selection/layout/filter/refresh owner.
 - Avoid adding more asynchronous UI assembly races to `MainWindow`; use generation IDs or cancellation when rebuilding from background data.
 - Prefer XAML styles/templates or small reusable controls over repeated programmatic styling.
-- Do not edit generated `Sources/OpenBoardCore/` files.
+- Do not edit generated `mac-reference/Sources/OpenBoardCore/` files (or anything else in `mac-reference/`).
 - Do not touch the real user store for automated tests or seeded screenshots.
 - Do not add CI until the user explicitly confirms the UI is complete.

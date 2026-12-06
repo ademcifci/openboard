@@ -13,7 +13,8 @@ Windows version differs from the Mac one, and [PARITY.md](PARITY.md) lists every
 - **Windows 10 1809+** or Windows 11
 - **Windows App SDK** workloads (installed automatically via NuGet when you build)
 
-Optional: **Visual Studio 2022** with “WinUI application development” for debugging in the designer.
+Optional: **Visual Studio 2022** with “WinUI application development” for debugging in the designer, and
+[Inno Setup](https://jrsoftware.org/isinfo.php) 6 or later to build the installer (the MSI needs nothing extra).
 
 ## Build
 
@@ -31,9 +32,25 @@ Debug build and launch:
 .\tools\capture-ui.ps1   # PNG under %TEMP%\OpenBoard-shots (app must be running)
 ```
 
-`win-smoke.ps1` builds and exercises the CLI. Close OpenBoard before rebuilding if the DLL is locked.
+Close OpenBoard before rebuilding if the DLL is locked.
 
 This compiles `core` as `openboard_core.dll`, copies it to `runtimes/win-x64/native/`, and builds an **unpackaged** `OpenBoard.Win` exe (Windows App SDK bundled via `WindowsAppSDKSelfContained`). `-Run` starts it in a new window.
+
+## Tests
+
+All of these use temporary stores and preferences, never your real data.
+
+| Command | What it checks |
+| --- | --- |
+| `cd ..\core; cargo test` | The shared Rust core: rules, store, export and import, the change token the app polls. |
+| `.\tools\win-smoke.ps1` | Builds, runs the CLI, then the in-app self-test (navigation, dialogs, notes, the shell layout and title bar) at several sizes in light and dark. |
+| `.\tools\win-keys.ps1 -Debug` | Drives the built app with real keystrokes and clicks (palette, card menu, Delete, F2, checklist boxes, Enter in lists, a task added from the command line). Build first, and leave the machine alone while it runs. |
+| `dotnet run --project tools\PresetCheck` | Pure logic: due-date presets, adding to PATH, checklist and list-continuation rules. |
+| `dotnet run --project tools\BackupCheck` | Backups, stale saves, and a damaged data file. |
+| `.\tools\win-installers.ps1` | Really installs, upgrades and uninstalls `OpenBoard-Setup.exe` and the MSI from `dist\` (run `package.ps1 -Installer -Msi` first). Refuses to run if OpenBoard is installed. |
+
+`tools\test-app.ps1` makes the scripts close the test copy of the app they start, even if they are cut short.
+`.\tools\capture-ui.ps1` and `capture-matrix.ps1` take screenshots of a running app.
 
 ## Distribution
 
@@ -85,13 +102,16 @@ The same file opens on either OS if you copy it (use one writer at a time).
 
 ## Agents (CLI / MCP)
 
-`.\build.ps1` also builds `openboard.exe` and copies it next to `OpenBoard.Win.exe`.
+`.\build.ps1` also builds `openboard.exe` and copies it next to `OpenBoard.Win.exe`; the installers ship it too.
 
-Install on PATH (optional):
+Put it on your PATH (optional): in the app, Settings › Command line › **Add openboard to PATH**, then open a
+new terminal. From a source build you can instead run:
 
 ```powershell
 .\install-cli.ps1
 ```
+
+The app notices changes the command or an agent makes while it is open, within a few seconds.
 
 The CLI uses the Windows default store above and **creates the database** on first use (no Mac app required).
 
@@ -115,9 +135,15 @@ Long term, replace the thin C ABI with full UniFFI C# bindings when we add them.
 
 ## What works today
 
-- **Shell:** Spaces sidebar, Mica, inset page card (toggle + inset in Settings), menu bar, home dashboard.
-- **Board:** Kanban and list, drag-move in both layouts, lanes, filters, task panel with **live Markdown** (editor + preview, fenced code + copy, links, reading view).
-- **Projects / tasks:** modules, labels, pins, themes, import **merge or replace**, per-project export, archives, delete, CLI/MCP.
-- **Shortcuts:** aligned with macOS where it fits (see **Settings** in the app).
+Everything the Mac app does, except what is skipped on purpose (the Arc-style pages and swiping, glass and
+per-project accent, the app-icon picker): see [PARITY.md](PARITY.md) for each feature, where it lives, and how
+it is tested.
 
-Run `.\tools\win-smoke.ps1` and `.\build.ps1 -Run` after changes.
+- **Shell:** sidebar with the project list and project dots, Mica, inset page card (toggle and inset in Settings), menu bar in the title bar, Home dashboard, a floating notice for errors and confirmations, a clear screen when the data file cannot be opened.
+- **Board:** Kanban and list, drag-move in both, lanes with "Counts as", filters, a **...** menu on every card, and a task panel with History.
+- **Notes:** Markdown with a toolbar and preview, clickable checklist boxes, Enter continues lists, fenced code with copy, links.
+- **Commands:** the Ctrl+K palette searches and runs task and project commands; shortcuts use Ctrl and Alt (see Settings in the app).
+- **Projects and data:** modules, labels, pins, themes, import (merge or replace), per-project export, archive, daily backups, the CLI and MCP.
+- **Releases:** an installer, an MSI and a zip, all per user.
+
+Run `.\tools\win-smoke.ps1` and `.\tools\win-keys.ps1 -Debug` after changes.
