@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../OpenBoard.Win/DuePresets.cs" Link="DuePresets.cs" />
+    <Compile Include="../../OpenBoard.Win/CliPath.cs" Link="CliPath.cs" />
+    <Compile Include="../../OpenBoard.Win/ChecklistText.cs" Link="ChecklistText.cs" />
+  </ItemGroup>
+</Project>

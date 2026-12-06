@@ -124,7 +124,8 @@ public sealed partial class MainPage : Page
                             task.Id,
                             task.Label(project.Key),
                             task.Title,
-                            "Overdue"));
+                            "Overdue",
+                            task.DueDate ?? string.Empty));
                     }
 
                     foreach (var task in open
@@ -137,7 +138,8 @@ public sealed partial class MainPage : Page
                             task.Id,
                             task.Label(project.Key),
                             task.Title,
-                            "Due this week"));
+                            "Due this week",
+                            task.DueDate ?? string.Empty));
                     }
 
                     foreach (var task in open.Where(IsDoing))
@@ -148,7 +150,8 @@ public sealed partial class MainPage : Page
                             task.Id,
                             task.Label(project.Key),
                             task.Title,
-                            "In progress"));
+                            "In progress",
+                            task.DueDate ?? string.Empty));
                     }
                 }
                 catch
@@ -225,16 +228,6 @@ public sealed partial class MainPage : Page
         >= 12 and < 18 => "Good afternoon",
         _ => "Good evening",
     };
-
-    private async void OnRefreshClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-    {
-        if (Shell is not null)
-        {
-            await Shell.ReloadProjectsAsync();
-        }
-
-        await RefreshSpacesHintAsync();
-    }
 
     private async void OnSearchClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
@@ -388,14 +381,4 @@ public sealed partial class MainPage : Page
         StatusBar.IsOpen = true;
     }
 
-    public async Task RefreshAfterImportAsync(ImportSummary summary)
-    {
-        if (Shell is not null)
-        {
-            await Shell.ReloadProjectsAsync();
-        }
-
-        await RefreshSpacesHintAsync();
-        ShowStatus($"Imported {summary.Projects} project(s), {summary.Tasks} task(s).", secondary: false);
-    }
 }

@@ -7,9 +7,14 @@
     <RootNamespace>OpenBoard.Core</RootNamespace>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- build.ps1 -Arch arm64 passes win-arm64 on the command line so it reaches this project too. -->
+    <OpenBoardNativeRid Condition="'$(OpenBoardNativeRid)' == ''">win-x64</OpenBoardNativeRid>
+  </PropertyGroup>
+
   <ItemGroup>
     <None
-      Include="..\runtimes\win-x64\native\openboard_core.dll"
+      Include="..\runtimes\$(OpenBoardNativeRid)\native\openboard_core.dll"
       CopyToOutputDirectory="PreserveNewest"
       Link="openboard_core.dll"
       Visible="false" />

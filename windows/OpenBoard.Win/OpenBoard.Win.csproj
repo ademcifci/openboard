@@ -5,9 +5,12 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>OpenBoard_Win</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Platforms>x64</Platforms>
+    <!-- Embedded in the exe so Explorer, shortcuts and Alt-Tab show it; the window icon is set in code. -->
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' != 'ARM64'">win-x64</RuntimeIdentifier>
     <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
@@ -58,7 +61,7 @@
 
   <ItemGroup>
     <None
-      Include="..\runtimes\win-x64\native\openboard_core.dll"
+      Include="..\runtimes\$(RuntimeIdentifier)\native\openboard_core.dll"
       CopyToOutputDirectory="PreserveNewest"
       Link="openboard_core.dll"
       Visible="false" />

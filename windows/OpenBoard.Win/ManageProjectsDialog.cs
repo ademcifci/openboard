@@ -16,7 +16,7 @@ public sealed class ManageProjectsDialog : ContentDialog
     public ManageProjectsDialog(string storePath)
     {
         _storePath = storePath;
-        Title = "Manage spaces";
+        Title = "Manage projects";
         CloseButtonText = "Done";
 
         _activeList = new ListView
@@ -65,7 +65,7 @@ public sealed class ManageProjectsDialog : ContentDialog
             Children =
             {
                 DialogChrome.Hint(
-                    "Reorder active spaces, archive ones you do not need in the sidebar, or restore archived spaces."),
+                    "Reorder active projects, archive ones you do not need in the sidebar, or restore archived projects."),
                 DialogChrome.Section("Active"),
                 _activeList,
                 new StackPanel

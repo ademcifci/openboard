@@ -8,28 +8,39 @@
     <Page.Resources>
         <DataTemplate x:Key="HomeTaskRowTemplate" x:DataType="local:HomeTaskRow">
             <Button
-                Margin="0,0,0,6"
+                Margin="0,0,0,2"
+                HorizontalContentAlignment="Stretch"
                 Click="OnHomeTaskClick"
                 Style="{StaticResource OpenBoardTileButtonStyle}"
                 Tag="{x:Bind}">
-                <Border Style="{StaticResource OpenBoardStatCardStyle}">
-                    <StackPanel Spacing="2">
-                        <TextBlock
-                            FontFamily="Cascadia Mono"
-                            FontSize="13"
-                            Foreground="{StaticResource OpenBoardMutedBrush}"
-                            Text="{x:Bind Label}" />
-                        <TextBlock
-                            FontSize="15"
-                            FontWeight="SemiBold"
-                            Foreground="{StaticResource OpenBoardPageTextBrush}"
-                            Text="{x:Bind Title}"
-                            TextTrimming="CharacterEllipsis" />
-                        <TextBlock
-                            Style="{StaticResource OpenBoardStatLabelStyle}"
-                            Text="{x:Bind ProjectKey}" />
-                    </StackPanel>
-                </Border>
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" MinHeight="36" Padding="4,0">
+                    <TextBlock
+                        Width="52"
+                        FontSize="12"
+                        Foreground="{StaticResource OpenBoardMutedBrush}"
+                        Text="{x:Bind Label}"
+                        VerticalAlignment="Center" />
+                    <TextBlock
+                        Grid.Column="1"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource OpenBoardPageTextBrush}"
+                        Text="{x:Bind Title}"
+                        TextTrimming="CharacterEllipsis"
+                        VerticalAlignment="Center" />
+                    <TextBlock
+                        Grid.Column="2"
+                        FontSize="12"
+                        Foreground="{StaticResource OpenBoardMutedBrush}"
+                        Text="{x:Bind ProjectKey}"
+                        VerticalAlignment="Center" />
+                    <TextBlock
+                        Grid.Column="3"
+                        FontSize="12"
+                        Foreground="{StaticResource OpenBoardMutedBrush}"
+                        Text="{x:Bind Due}"
+                        VerticalAlignment="Center" />
+                </Grid>
             </Button>
         </DataTemplate>
     </Page.Resources>
@@ -49,7 +60,7 @@
             <Grid x:Name="HomeHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="16">
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                     <TextBlock x:Name="GreetingText" Style="{StaticResource OpenBoardPageTitleStyle}" />
-                    <TextBlock x:Name="DateText" Style="{StaticResource OpenBoardDisplaySubtitle}" />
+                    <TextBlock x:Name="DateText" HorizontalAlignment="Left" Style="{StaticResource OpenBoardDisplaySubtitle}" />
                 </StackPanel>
                 <StackPanel
                     x:Name="HomeActions"
@@ -60,10 +71,6 @@
                     <Button
                         Click="OnSearchClick"
                         Content="Search"
-                        Style="{StaticResource BoardToolbarButtonStyle}" />
-                    <Button
-                        Click="OnRefreshClick"
-                        Content="Refresh"
                         Style="{StaticResource BoardToolbarButtonStyle}" />
                 </StackPanel>
             </Grid>
@@ -83,7 +90,7 @@
                     FontSize="20"
                     FontWeight="SemiBold"
                     Foreground="{StaticResource OpenBoardPageTextBrush}"
-                    Text="No spaces yet" />
+                    Text="No projects yet" />
                 <TextBlock
                     Foreground="{StaticResource OpenBoardMutedBrush}"
                     Text="Create a project in the sidebar, import JSON from the palette (Ctrl+K), or load sample data."
@@ -102,7 +109,7 @@
                 <Grid x:Name="DueGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="16">
                     <Border x:Name="OverdueCard" VerticalAlignment="Top" Style="{StaticResource OpenBoardStatCardStyle}">
                     <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="OVERDUE" />
+                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="Overdue" />
                         <TextBlock
                             x:Name="OverdueEmpty"
                             Foreground="{StaticResource OpenBoardMutedBrush}"
@@ -113,7 +120,7 @@
                     </Border>
                     <Border x:Name="DueWeekCard" Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource OpenBoardStatCardStyle}">
                     <StackPanel Spacing="8">
-                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="DUE THIS WEEK" />
+                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="Due this week" />
                         <TextBlock
                             x:Name="DueWeekEmpty"
                             Foreground="{StaticResource OpenBoardMutedBrush}"
@@ -126,7 +133,7 @@
 
                 <Border Style="{StaticResource OpenBoardStatCardStyle}">
                 <StackPanel Spacing="8">
-                    <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="IN PROGRESS" />
+                    <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="In progress" />
                     <TextBlock
                         x:Name="InProgressEmpty"
                         Foreground="{StaticResource OpenBoardMutedBrush}"
@@ -137,7 +144,7 @@
                 </Border>
 
                 <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="PROJECTS" />
+                    <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="Projects" />
                         <ItemsControl x:Name="ProjectTiles">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>

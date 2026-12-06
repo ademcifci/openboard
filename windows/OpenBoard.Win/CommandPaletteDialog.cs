@@ -12,6 +12,7 @@ public sealed class CommandPaletteDialog : ContentDialog
 {
     private readonly string _storePath;
     private readonly bool _onBoard;
+    private readonly bool _hasTask;
     private readonly TextBox _queryBox;
     private readonly ListView _results;
     private readonly TextBlock _status;
@@ -19,13 +20,14 @@ public sealed class CommandPaletteDialog : ContentDialog
 
     public PaletteSelection? Selection { get; private set; }
 
-    public CommandPaletteDialog(string storePath, bool onBoard)
+    public CommandPaletteDialog(string storePath, bool onBoard, bool hasTask = false)
     {
         _storePath = storePath;
         _onBoard = onBoard;
-        Title = "Find anything. Run anything.";
+        _hasTask = hasTask;
+        Title = string.Empty;
         PrimaryButtonText = "Run";
-        CloseButtonText = "Esc";
+        CloseButtonText = "Cancel";
         DefaultButton = ContentDialogButton.Primary;
         _queryBox = new TextBox
         {
@@ -54,25 +56,51 @@ public sealed class CommandPaletteDialog : ContentDialog
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
             BorderBrush = (Brush)Application.Current.Resources["OpenBoardDividerBrush"],
-            DisplayMemberPath = nameof(PaletteRow.Display),
+            ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+                "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>"
+                + "<Grid ColumnDefinitions='24,*,Auto' ColumnSpacing='10' MinHeight='32'>"
+                + "<FontIcon FontSize='14' VerticalAlignment='Center' />"
+                + "<TextBlock Grid.Column='1' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' />"
+                + "<TextBlock Grid.Column='2' FontSize='12' VerticalAlignment='Center' />"
+                + "</Grid></DataTemplate>"),
         };
         _results.ContainerContentChanging += OnResultContainerChanging;
+        var lastIndex = -1;
+        _results.SelectionChanged += (_, _) =>
+        {
+            // Group headers are not choices: step over them in the direction of travel.
+            var index = _results.SelectedIndex;
+            if (index >= 0 && _results.SelectedItem is PaletteRow { IsHeader: true } && _results.ItemsSource is List<PaletteRow> list)
+            {
+                var step = index >= lastIndex ? 1 : -1;
+                var next = index + step;
+                if (next < 0 || next >= list.Count)
+                {
+                    next = lastIndex >= 0 && !list[lastIndex].IsHeader ? lastIndex : FirstSelectable();
+                }
+
+                _results.SelectedIndex = next;
+                return;
+            }
+
+            lastIndex = index;
+        };
         _results.DoubleTapped += async (_, _) => await ConfirmAsync();
         _results.KeyDown += OnResultsKeyDown;
         _status = DialogChrome.Hint(string.Empty);
+        _status.Visibility = Visibility.Collapsed;
 
-        Content = DialogChrome.Scroll(new StackPanel
+        var body = DialogChrome.Scroll(new StackPanel
         {
             Spacing = 12,
             Children =
             {
-                DialogChrome.Hint(
-                    "Words in any order — tasks, modules, and commands. Ctrl+K anytime."),
                 _queryBox,
                 _status,
                 _results,
             },
         }, 520);
+        Content = body;
 
         PrimaryButtonClick += async (_, args) =>
         {
@@ -89,6 +117,10 @@ public sealed class CommandPaletteDialog : ContentDialog
             {
                 DialogChrome.ApplyThemeToTree(contentRoot, theme);
             }
+            // Short windows: the list gets the room that is left instead of the dialog overflowing.
+            var height = XamlRoot?.Size.Height ?? 840;
+            body.MaxHeight = Math.Clamp(height - 130, 200, 520);
+            _results.MinHeight = Math.Min(220, body.MaxHeight - 70);
             _queryBox.Focus(FocusState.Programmatic);
             await RefreshAsync();
         };
@@ -113,11 +145,21 @@ public sealed class CommandPaletteDialog : ContentDialog
         }
 
         var foreground = ObTheme.Brush(ObTheme.PageText(ShellDialogs.DialogTheme));
+        var muted = ObTheme.Brush(ObTheme.MutedText(ShellDialogs.DialogTheme));
         item.Foreground = foreground;
-        if (item.ContentTemplateRoot is TextBlock text)
+        item.IsTabStop = !row.IsHeader;
+        if (item.ContentTemplateRoot is Grid { Children: [FontIcon icon, TextBlock title, TextBlock shortcut] })
         {
-            text.Foreground = foreground;
-            text.Text = row.Display;
+            icon.Glyph = row.Icon;
+            icon.Foreground = row.IsHeader ? muted : foreground;
+            icon.Visibility = row.IsHeader ? Visibility.Collapsed : Visibility.Visible;
+            title.Text = row.Title;
+            title.FontSize = row.IsHeader ? 12 : 14;
+            title.FontWeight = row.IsHeader ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            title.Foreground = row.IsHeader ? muted : foreground;
+            Grid.SetColumnSpan(title, row.IsHeader ? 3 : 1);
+            shortcut.Text = row.Shortcut;
+            shortcut.Foreground = muted;
         }
     }
 
@@ -125,7 +167,11 @@ public sealed class CommandPaletteDialog : ContentDialog
     {
         if (e.Key == VirtualKey.Down && _results.Items.Count > 0)
         {
-            _results.SelectedIndex = Math.Max(0, _results.SelectedIndex);
+            if (_results.SelectedItem is not PaletteRow { IsHeader: false })
+            {
+                _results.SelectedIndex = FirstSelectable();
+            }
+
             _results.Focus(FocusState.Programmatic);
             e.Handled = true;
             return;
@@ -147,12 +193,15 @@ public sealed class CommandPaletteDialog : ContentDialog
             return;
         }
 
-        if (e.Key == VirtualKey.Up && _results.SelectedIndex <= 0)
+        if (e.Key == VirtualKey.Up && _results.SelectedIndex <= FirstSelectable())
         {
             _queryBox.Focus(FocusState.Programmatic);
             e.Handled = true;
         }
     }
+
+    private int FirstSelectable() =>
+        _results.ItemsSource is List<PaletteRow> list ? Math.Max(0, list.FindIndex(row => !row.IsHeader)) : 0;
 
     private async Task ConfirmAsync()
     {
@@ -164,9 +213,9 @@ public sealed class CommandPaletteDialog : ContentDialog
 
     private async Task<bool> TryConfirmAsync()
     {
-        if (_results.SelectedItem is null && _results.Items.Count > 0)
+        if (_results.SelectedItem is not PaletteRow { IsHeader: false } && _results.Items.Count > 0)
         {
-            _results.SelectedIndex = 0;
+            _results.SelectedIndex = FirstSelectable();
         }
 
         if (_results.SelectedItem is not PaletteRow row)
@@ -187,12 +236,15 @@ public sealed class CommandPaletteDialog : ContentDialog
     private async Task RefreshAsync()
     {
         var query = _queryBox.Text.Trim();
-        var rows = new List<PaletteRow>();
-        foreach (var command in PaletteCommands.ForContext(_onBoard))
+        var actions = new List<PaletteRow>();
+        var projectRows = new List<PaletteRow>();
+        var taskRows = new List<PaletteRow>();
+        var moduleRows = new List<PaletteRow>();
+        foreach (var command in PaletteCommands.ForContext(_onBoard, _hasTask))
         {
             if (query.Length == 0 || PaletteCommands.Matches(query, command))
             {
-                rows.Add(new PaletteRow(command.Label, command.Hint, new PaletteSelection.Command(command.Id)));
+                actions.Add(new PaletteRow(command.Label, command.Hint, new PaletteSelection.Command(command.Id), command.Glyph, command.Shortcut));
             }
         }
 
@@ -211,6 +263,7 @@ public sealed class CommandPaletteDialog : ContentDialog
                 {
                     _results.ItemsSource = null;
                     _status.Text = $"Search failed: {error.Message}";
+                    _status.Visibility = Visibility.Visible;
                 }
                 return;
             }
@@ -218,24 +271,36 @@ public sealed class CommandPaletteDialog : ContentDialog
             var keys = result.Projects.ToDictionary(project => project.Id, project => project.Key);
             foreach (var project in snapshot.Projects)
             {
-                rows.Add(new PaletteRow(
+                projectRows.Add(new PaletteRow(
                     $"{project.Key} — {project.Name}",
                     "Project",
-                    new PaletteSelection.Search(project.Id, null)));
+                    new PaletteSelection.Search(project.Id, null),
+                    "\uE8B7"));
             }
 
             foreach (var task in snapshot.Tasks)
             {
                 var key = keys.GetValueOrDefault(task.ProjectId, "???");
-                rows.Add(new PaletteRow(
+                taskRows.Add(new PaletteRow(
                     $"{key}-{task.Number}  {task.Title}",
                     "Task",
-                    new PaletteSelection.Search(task.ProjectId, task.Id)));
+                    new PaletteSelection.Search(task.ProjectId, task.Id),
+                    "\uE8A5"));
             }
             foreach (var module in snapshot.Modules)
             {
                 var key = keys.GetValueOrDefault(module.ProjectId, "???");
-                rows.Add(new PaletteRow($"{module.Name}  ·  {key}", "Module", new PaletteSelection.Module(module.ProjectId, module.Id)));
+                moduleRows.Add(new PaletteRow($"{module.Name}  ·  {key}", "Module", new PaletteSelection.Module(module.ProjectId, module.Id), "\uE8F1"));
+            }
+        }
+
+        var rows = new List<PaletteRow>();
+        foreach (var (name, group) in new[] { ("Projects", projectRows), ("Work items", taskRows), ("Modules", moduleRows), ("Actions", actions) })
+        {
+            if (group.Count > 0)
+            {
+                rows.Add(PaletteRow.Header(name));
+                rows.AddRange(group);
             }
         }
 
@@ -243,6 +308,7 @@ public sealed class CommandPaletteDialog : ContentDialog
         {
             if (_queryBox.Text.Trim() != query) return;
             _status.Text = string.Empty;
+            _status.Visibility = Visibility.Collapsed;
             var prior = _results.SelectedItem as PaletteRow;
             _results.ItemsSource = rows;
             if (rows.Count == 0)
@@ -250,13 +316,17 @@ public sealed class CommandPaletteDialog : ContentDialog
                 return;
             }
 
-            var index = 0;
+            var index = Math.Max(0, rows.FindIndex(row => !row.IsHeader));
             if (prior is not null)
             {
                 index = rows.FindIndex(row => row.Matches(prior));
                 if (index < 0)
                 {
-                    index = Math.Min(_results.SelectedIndex, rows.Count - 1);
+                    index = Math.Min(Math.Max(_results.SelectedIndex, 0), rows.Count - 1);
+                }
+                if (rows[index].IsHeader)
+                {
+                    index = Math.Max(0, rows.FindIndex(row => !row.IsHeader));
                 }
             }
 
@@ -265,12 +335,15 @@ public sealed class CommandPaletteDialog : ContentDialog
     }
 }
 
-public sealed record PaletteRow(string Title, string Kind, PaletteSelection Selection)
+public sealed record PaletteRow(
+    string Title, string Kind, PaletteSelection? Selection, string Icon = "", string Shortcut = "", bool IsHeader = false)
 {
+    public static PaletteRow Header(string title) => new(title, string.Empty, null, IsHeader: true);
+
     public string Display => $"{Title}  —  {Kind}";
 
     public bool Matches(PaletteRow other) =>
-        Selection.Equals(other.Selection);
+        Equals(Selection, other.Selection) && IsHeader == other.IsHeader && Title == other.Title;
 }
 
 public abstract record PaletteSelection
@@ -284,32 +357,88 @@ public sealed record SearchHit(string Label, string Kind, string ProjectId, stri
 
 internal static class PaletteCommands
 {
-    internal sealed record Entry(string Id, string Label, string Hint, bool BoardOnly = false, bool HomeOnly = false);
+    internal sealed record Entry(string Id, string Label, string Hint, bool BoardOnly = false, bool HomeOnly = false, string Shortcut = "")
+    {
+        public string Glyph => Id switch
+        {
+            "projects" => "\uE80F",
+            "project-picker" => "\uE8FD",
+            "manage-projects" => "\uE71D",
+            "settings" => "\uE713",
+            "frame" => "\uE740",
+            "theme" => "\uE790",
+            "project-settings" => "\uE713",
+            "change-icon" => "\uE8B9",
+            "rename-project" => "\uE8AC",
+            "export-project" => "\uEDE1",
+            "import" => "\uE896",
+            "export" => "\uEDE1",
+            "new-project" => "\uE8F4",
+            "new-task" => "\uE710",
+            "archived" => "\uE7B8",
+            "refresh-board" => "\uE72C",
+            "sidebar" => "\uE700",
+            "new-module" => "\uE8F1",
+            "archive-project" => "\uE7B8",
+            "layout-kanban" => "\uECA5",
+            "layout-list" => "\uE8FD",
+            "task-done" => "\uE73E",
+            "task-rename" => "\uE8AC",
+            "task-pin" => "\uE718",
+            "task-archive" => "\uE7B8",
+            "task-delete" => "\uE74D",
+            "task-next-lane" => "\uE72A",
+            "task-prev-lane" => "\uE72B",
+            _ when Id.StartsWith("tab-", StringComparison.Ordinal) => "\uE80F",
+            _ => string.Empty,
+        };
+    }
 
-    internal static IReadOnlyList<Entry> ForContext(bool onBoard)
+    /// <summary>Commands for the current page; task commands show only while a task is selected.</summary>
+    internal static IReadOnlyList<Entry> ForContext(bool onBoard, bool hasTask = false)
     {
         var list = new List<Entry>
         {
             new("projects", "Go to home", "Navigation"),
-            new("project-picker", "All spaces…", "Navigation"),
-            new("manage-projects", "Manage spaces…", "Navigation", HomeOnly: true),
-            new("settings", "Settings…", "App"),
+            new("project-picker", "All projects…", "Navigation"),
+            new("manage-projects", "Manage projects…", "Navigation", HomeOnly: true, Shortcut: "Ctrl+Alt+P"),
+            new("settings", "Settings…", "App", Shortcut: "Ctrl+,"),
             new("frame", "Toggle page frame", "Appearance"),
+            new("sidebar", "Hide or show sidebar", "View", Shortcut: "Ctrl+\\"),
             new("theme", "Edit theme…", "Appearance", BoardOnly: true),
             new("project-settings", "Project settings…", "Project", BoardOnly: true),
             new("change-icon", "Change project icon…", "Project", BoardOnly: true),
             new("rename-project", "Rename project…", "Project", BoardOnly: true),
             new("export-project", "Export project…", "Project", BoardOnly: true),
             new("sample", "Load sample data", "Import", HomeOnly: true),
-            new("import", "Import JSON…", "Data", HomeOnly: true),
-            new("export", "Export JSON…", "Data", HomeOnly: true),
-            new("new-project", "Create project", "Home", HomeOnly: true),
+            new("import", "Import JSON…", "Data", HomeOnly: true, Shortcut: "Ctrl+Shift+I"),
+            new("export", "Export JSON…", "Data", HomeOnly: true, Shortcut: "Ctrl+Shift+E"),
+            new("new-project", "Create project", "Home", HomeOnly: true, Shortcut: "Ctrl+Shift+N"),
         };
         if (onBoard)
         {
-            list.Add(new("new-task", "New task", "Board", BoardOnly: true));
+            list.Add(new("new-task", "New task", "Board", BoardOnly: true, Shortcut: "Ctrl+N"));
             list.Add(new("archived", "Archived tasks…", "Board", BoardOnly: true));
             list.Add(new("refresh-board", "Refresh board", "Board", BoardOnly: true));
+            list.Add(new("new-module", "New module…", "Project", BoardOnly: true));
+            list.Add(new("archive-project", "Archive project", "Project", BoardOnly: true));
+            list.Add(new("layout-kanban", "Show work items as Kanban", "View", BoardOnly: true));
+            list.Add(new("layout-list", "Show work items as list", "View", BoardOnly: true));
+            foreach (var tab in new[] { "Overview", "Board", "Modules", "Labels" })
+            {
+                list.Add(new($"tab-{tab.ToLowerInvariant()}", $"Go to {tab}", "Navigation", BoardOnly: true));
+            }
+        }
+
+        if (onBoard && hasTask)
+        {
+            list.Add(new("task-done", "Mark task done", "Task", BoardOnly: true, Shortcut: "Ctrl+Enter"));
+            list.Add(new("task-rename", "Rename task", "Task", BoardOnly: true, Shortcut: "F2"));
+            list.Add(new("task-pin", "Pin or unpin task", "Task", BoardOnly: true));
+            list.Add(new("task-next-lane", "Move task to next lane", "Task", BoardOnly: true, Shortcut: "Ctrl+]"));
+            list.Add(new("task-prev-lane", "Move task to previous lane", "Task", BoardOnly: true, Shortcut: "Ctrl+["));
+            list.Add(new("task-archive", "Archive task", "Task", BoardOnly: true));
+            list.Add(new("task-delete", "Delete task…", "Task", BoardOnly: true, Shortcut: "Del"));
         }
 
         return list.Where(entry => onBoard ? !entry.HomeOnly : !entry.BoardOnly).ToList();

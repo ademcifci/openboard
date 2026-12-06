@@ -43,6 +43,55 @@ public static class TaskChrome
         };
     }
 
+    /// <summary>Lane/state shape so state never relies on color alone: dashed, empty, half, or checked circle.</summary>
+    public static FrameworkElement StatusIcon(string status, double size = 16)
+    {
+        var s = status.ToLowerInvariant();
+        var key = s switch { "backlog" => "LaneAccentBacklogBrush", "doing" => "LaneAccentDoingBrush", "done" => "LaneAccentDoneBrush", _ => "LaneAccentTodoBrush" };
+        var brush = TryBrush(key) ?? new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        var grid = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        var ring = new Ellipse
+        {
+            Width = size - 1,
+            Height = size - 1,
+            Stroke = brush,
+            StrokeThickness = 1.5,
+            Fill = s == "done" ? brush : null,
+        };
+        if (s == "backlog")
+        {
+            ring.StrokeDashArray = [2, 2];
+        }
+
+        grid.Children.Add(ring);
+        if (s == "doing")
+        {
+            var c = size / 2;
+            var r = c - 3.5;
+            var figure = new PathFigure { StartPoint = new Windows.Foundation.Point(c, c - r), IsClosed = true };
+            figure.Segments.Add(new ArcSegment
+            {
+                Point = new Windows.Foundation.Point(c, c + r),
+                Size = new Windows.Foundation.Size(r, r),
+                SweepDirection = SweepDirection.Clockwise,
+            });
+            var geometry = new PathGeometry();
+            geometry.Figures.Add(figure);
+            grid.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geometry, Fill = brush });
+        }
+        else if (s == "done")
+        {
+            grid.Children.Add(new FontIcon
+            {
+                Glyph = "",
+                FontSize = size * 0.6,
+                Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+            });
+        }
+
+        return grid;
+    }
+
     public static Border CreateChip(UIElement content)
     {
         return new Border

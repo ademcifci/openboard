@@ -24,37 +24,43 @@
             <Button
                 x:Name="PinButton"
                 Grid.Column="1"
-                Width="36"
-                Height="36"
+                Width="32"
+                Height="32"
+                HorizontalAlignment="Center"
+                HorizontalContentAlignment="Center"
                 Padding="0"
                 Click="OnPinClick"
                 AutomationProperties.Name="Pin task"
                 ToolTipService.ToolTip="Pin task"
-                Style="{StaticResource BoardToolbarButtonStyle}">
+                Style="{StaticResource ObSubtleButtonStyle}">
                 <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="14" />
             </Button>
             <Button
                 x:Name="OpenButton"
                 Grid.Column="2"
-                Width="36"
-                Height="36"
+                Width="32"
+                Height="32"
+                HorizontalAlignment="Center"
+                HorizontalContentAlignment="Center"
                 Padding="0"
                 Click="OnOpenEditorClick"
                 AutomationProperties.Name="Open task editor"
                 ToolTipService.ToolTip="Open task editor"
-                Style="{StaticResource BoardToolbarButtonStyle}">
+                Style="{StaticResource ObSubtleButtonStyle}">
                 <FontIcon Glyph="&#xE740;" FontSize="14" />
             </Button>
             <Button
                 x:Name="CloseButton"
                 Grid.Column="3"
-                Width="36"
-                Height="36"
+                Width="32"
+                Height="32"
+                HorizontalAlignment="Center"
+                HorizontalContentAlignment="Center"
                 Padding="0"
                 Click="OnCloseClick"
                 AutomationProperties.Name="Close task panel"
                 ToolTipService.ToolTip="Close task panel"
-                Style="{StaticResource BoardToolbarButtonStyle}">
+                Style="{StaticResource ObSubtleButtonStyle}">
                 <FontIcon Glyph="&#xE711;" FontSize="12" />
             </Button>
         </Grid>
@@ -67,11 +73,26 @@
             <StackPanel Spacing="12">
                 <Border Style="{StaticResource ObPanelStyle}">
                     <StackPanel Spacing="10">
-                        <TextBlock
-                            x:Name="InspectorIdText"
-                            FontFamily="Cascadia Mono"
-                            FontSize="12"
-                            Foreground="{StaticResource OpenBoardMutedBrush}" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock
+                                x:Name="InspectorIdText"
+                                VerticalAlignment="Center"
+                                FontFamily="Cascadia Mono"
+                                FontSize="12"
+                                Foreground="{StaticResource OpenBoardMutedBrush}" />
+                            <Button
+                                x:Name="CopyIdButton"
+                                Grid.Column="1"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                Click="OnCopyIdClick"
+                                AutomationProperties.Name="Copy task ID"
+                                ToolTipService.ToolTip="Copy ID"
+                                Style="{StaticResource ObSubtleButtonStyle}">
+                                <FontIcon Glyph="&#xE8C8;" FontSize="12" />
+                            </Button>
+                        </Grid>
                         <TextBox
                             x:Name="InspectorTitleBox"
                             FontSize="16"
@@ -82,12 +103,92 @@
                     </StackPanel>
                 </Border>
 
+                <Border Style="{StaticResource ObPanelStyle}" Padding="12,6">
+                    <StackPanel>
+                        <TextBlock Margin="0,6,0,4" Style="{StaticResource OpenBoardSectionLabelStyle}" Text="Properties" />
+                        <Grid ColumnDefinitions="104,*" ColumnSpacing="8" MinHeight="40" Padding="0,2">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" >
+                                <FontIcon Glyph="&#xE7C3;" FontSize="14" Foreground="{StaticResource OpenBoardMutedBrush}" />
+                                <TextBlock FontSize="13" Foreground="{StaticResource OpenBoardMutedBrush}" Text="Type" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="TypeBox"
+                                Grid.Column="1"
+                                AutomationProperties.Name="Type"
+                                SelectionChanged="OnChoiceChanged"
+                                Style="{StaticResource OpenBoardFieldComboStyle}" />
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource OpenBoardDividerBrush}" />
+                        <Grid ColumnDefinitions="104,*" ColumnSpacing="8" MinHeight="40" Padding="0,2">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" >
+                                <FontIcon Glyph="&#xE7C1;" FontSize="14" Foreground="{StaticResource OpenBoardMutedBrush}" />
+                                <TextBlock FontSize="13" Foreground="{StaticResource OpenBoardMutedBrush}" Text="Priority" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="PriorityBox"
+                                Grid.Column="1"
+                                AutomationProperties.Name="Priority"
+                                SelectionChanged="OnChoiceChanged"
+                                Style="{StaticResource OpenBoardFieldComboStyle}" />
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource OpenBoardDividerBrush}" />
+                        <Grid ColumnDefinitions="104,*" ColumnSpacing="8" MinHeight="40" Padding="0,2">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" >
+                                <FontIcon Glyph="&#xE81C;" FontSize="14" Foreground="{StaticResource OpenBoardMutedBrush}" />
+                                <TextBlock FontSize="13" Foreground="{StaticResource OpenBoardMutedBrush}" Text="Lane" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="MoveLaneBox"
+                                Grid.Column="1"
+                                AutomationProperties.Name="Lane"
+                                SelectionChanged="OnChoiceChanged"
+                                Style="{StaticResource OpenBoardFieldComboStyle}" />
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource OpenBoardDividerBrush}" />
+                        <Grid ColumnDefinitions="104,*" ColumnSpacing="8" MinHeight="40" Padding="0,2">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" >
+                                <FontIcon Glyph="&#xE8F1;" FontSize="14" Foreground="{StaticResource OpenBoardMutedBrush}" />
+                                <TextBlock FontSize="13" Foreground="{StaticResource OpenBoardMutedBrush}" Text="Module" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="ModuleBox"
+                                Grid.Column="1"
+                                AutomationProperties.Name="Module"
+                                SelectionChanged="OnChoiceChanged"
+                                Style="{StaticResource OpenBoardFieldComboStyle}" />
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource OpenBoardDividerBrush}" />
+                        <Grid ColumnDefinitions="104,*,Auto" ColumnSpacing="8" MinHeight="40" Padding="0,2">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" >
+                                <FontIcon Glyph="&#xE787;" FontSize="14" Foreground="{StaticResource OpenBoardMutedBrush}" />
+                                <TextBlock FontSize="13" Foreground="{StaticResource OpenBoardMutedBrush}" Text="Due date" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBox
+                                x:Name="DueDateBox"
+                                Grid.Column="1"
+                                AutomationProperties.Name="Due date"
+                                PlaceholderText="YYYY-MM-DD"
+                                Style="{StaticResource OpenBoardFieldStyle}"
+                                TextChanged="OnFieldChanged" />
+                            <Button x:Name="DuePresetsButton" Grid.Column="2" AutomationProperties.Name="Quick due dates" Content="&#xE70D;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center" />
+                        </Grid>
+                        <Border Height="1" Background="{StaticResource OpenBoardDividerBrush}" />
+                        <Grid ColumnDefinitions="104,*" ColumnSpacing="8" MinHeight="40" Padding="0,2">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,10,0,0" >
+                                <FontIcon Glyph="&#xE8EC;" FontSize="14" Foreground="{StaticResource OpenBoardMutedBrush}" />
+                                <TextBlock FontSize="13" Foreground="{StaticResource OpenBoardMutedBrush}" Text="Labels" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel x:Name="LabelsPanel" Grid.Column="1" Margin="0,6" Spacing="6" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
                 <Border Style="{StaticResource ObPanelStyle}">
                     <StackPanel Spacing="8">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock
                                 Style="{StaticResource OpenBoardSectionLabelStyle}"
-                                Text="NOTES"
+                                Text="Notes"
                                 VerticalAlignment="Center" />
                             <ToggleButton
                                 x:Name="NotesPreviewOnlyToggle"
@@ -97,53 +198,6 @@
                                 Style="{StaticResource InspectorTabStyle}" />
                         </Grid>
                         <StackPanel x:Name="NotesHost" />
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource ObPanelStyle}">
-                    <StackPanel Spacing="12">
-                        <TextBlock Style="{StaticResource OpenBoardSectionLabelStyle}" Text="PROPERTIES" />
-                        <Grid
-                            x:Name="PriorityTypeGrid"
-                            ColumnDefinitions="*,*"
-                            ColumnSpacing="8">
-                            <ComboBox
-                                x:Name="PriorityBox"
-                                Grid.Column="0"
-                                Header="Priority"
-                                SelectionChanged="OnChoiceChanged"
-                                Style="{StaticResource OpenBoardFieldComboStyle}" />
-                            <ComboBox
-                                x:Name="TypeBox"
-                                Grid.Column="1"
-                                Header="Type"
-                                SelectionChanged="OnChoiceChanged"
-                                Style="{StaticResource OpenBoardFieldComboStyle}" />
-                        </Grid>
-                        <ComboBox
-                            x:Name="ModuleBox"
-                            Header="Module"
-                            SelectionChanged="OnChoiceChanged"
-                            Style="{StaticResource OpenBoardFieldComboStyle}" />
-                        <TextBox
-                            x:Name="DueDateBox"
-                            Header="Due date"
-                            PlaceholderText="YYYY-MM-DD"
-                            Style="{StaticResource OpenBoardFieldStyle}"
-                            TextChanged="OnFieldChanged" />
-                        <StackPanel Spacing="6">
-                            <TextBlock
-                                FontSize="12"
-                                FontWeight="SemiBold"
-                                Foreground="{StaticResource OpenBoardPageTextBrush}"
-                                Text="Labels" />
-                            <StackPanel x:Name="LabelsPanel" Spacing="6" />
-                        </StackPanel>
-                        <ComboBox
-                            x:Name="MoveLaneBox"
-                            Header="Lane"
-                            SelectionChanged="OnChoiceChanged"
-                            Style="{StaticResource OpenBoardFieldComboStyle}" />
                     </StackPanel>
                 </Border>
 

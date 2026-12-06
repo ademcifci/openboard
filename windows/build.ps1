@@ -2,9 +2,12 @@
 # Usage: .\build.ps1            Release build (x64)
 #        .\build.ps1 -Debug     Debug Rust + Debug .NET
 #        .\build.ps1 -Run       build, then launch the app
+#        .\build.ps1 -Arch arm64   Windows on ARM build. Needs the Rust target aarch64-pc-windows-msvc
+#                                  and the MSVC ARM64 build tools. Not yet built or run on real hardware.
 param(
     [switch]$Debug,
-    [switch]$Run
+    [switch]$Run,
+    [ValidateSet("x64", "arm64")] [string]$Arch = "x64"
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,13 +15,23 @@ $here = $PSScriptRoot
 $repo = Split-Path $here -Parent
 $core = Join-Path $repo "core"
 $env:CARGO_TARGET_DIR = Join-Path $core "target"
-$runtimeDir = Join-Path $here "runtimes\win-x64\native"
-$platform = "x64"
-$rid = "win-x64"
+$arm = $Arch -eq "arm64"
+$rid = if ($arm) { "win-arm64" } else { "win-x64" }
+$platform = if ($arm) { "ARM64" } else { "x64" }
+$rustTarget = if ($arm) { "aarch64-pc-windows-msvc" } else { $null }
+$runtimeDir = Join-Path $here "runtimes\$rid\native"
 
 $rustProfile = if ($Debug) { "dev" } else { "release" }
+$rustOutput = if ($Debug) { "debug" } else { "release" }
 $dotnetConfig = if ($Debug) { "Debug" } else { "Release" }
 $cargoArgs = if ($Debug) { @("build", "--lib", "--bin", "openboard") } else { @("build", "--release", "--lib", "--bin", "openboard") }
+# Cargo puts cross-target output under target\<triple>\; the host target stays at target\<profile>\.
+$rustOutDir = Join-Path $core "target"
+if ($rustTarget) {
+    $cargoArgs += @("--target", $rustTarget)
+    $rustOutDir = Join-Path $rustOutDir $rustTarget
+}
+$rustOutDir = Join-Path $rustOutDir $rustOutput
 
 Write-Host "Rust core ($rustProfile)"
 Push-Location $core
@@ -34,7 +47,7 @@ try {
 }
 
 $dllName = "openboard_core.dll"
-$dllSource = Join-Path $core "target\$rustProfile\$dllName"
+$dllSource = Join-Path $rustOutDir $dllName
 if (-not (Test-Path $dllSource)) {
     throw "Missing $dllSource — cargo build did not produce the DLL."
 }
@@ -47,9 +60,14 @@ Write-Host ".NET ($dotnetConfig, $platform)"
 $winProj = Join-Path $here "OpenBoard.Win\OpenBoard.Win.csproj"
 Push-Location $here
 try {
-    & dotnet build OpenBoard.sln -c $dotnetConfig -p:Platform=$platform
+    if ($arm) {
+        # The solution only lists x64, so build the app project directly (it builds the core project it references).
+        & dotnet build $winProj -c $dotnetConfig -p:Platform=ARM64 -p:RuntimeIdentifier=$rid -p:OpenBoardNativeRid=$rid
+    } else {
+        & dotnet build OpenBoard.sln -c $dotnetConfig -p:Platform=$platform
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $cliExe = Join-Path $core "target\$rustProfile\openboard.exe"
+    $cliExe = Join-Path $rustOutDir "openboard.exe"
     if (Test-Path $cliExe) {
         $outRoot = Join-Path $here "OpenBoard.Win\bin\$platform\$dotnetConfig\net8.0-windows10.0.26100.0"
         $appExe = Get-ChildItem -Path $outRoot -Recurse -Filter "OpenBoard.Win.exe" -ErrorAction SilentlyContinue | Select-Object -First 1

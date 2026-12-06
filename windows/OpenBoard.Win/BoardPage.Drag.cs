@@ -19,7 +19,7 @@ public sealed partial class BoardPage
 
     private void StyleTaskCard(Border card, bool selected)
     {
-        var fill = ObTheme.Brush(ObTheme.FieldFill(BoardChromeTheme));
+        var fill = ObTheme.Brush(ObTheme.CardFill(BoardChromeTheme));
         var stroke = selected
             ? (TryBrush("AccentFillColorDefaultBrush") ?? ObTheme.Brush(Color.FromArgb(255, 44, 71, 196)))
             : ObTheme.Brush(ObTheme.CardStroke(BoardChromeTheme));
@@ -59,6 +59,9 @@ public sealed partial class BoardPage
         }
     }
 
+    private const string CardTitleTag = "card-title";
+    private bool _pressedOnTitle;
+
     private void OnTaskCardPressed(object sender, PointerRoutedEventArgs e)
     {
         if (sender is not Border { Tag: TaskSummary task } border)
@@ -66,6 +69,13 @@ public sealed partial class BoardPage
             return;
         }
 
+        // Right and middle clicks do nothing; only the primary button (or a touch or pen contact) selects or drags.
+        if (!e.GetCurrentPoint(border).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _pressedOnTitle = e.OriginalSource is FrameworkElement { Tag: CardTitleTag };
         _dragTask = task;
         if (Shell is not null)
         {
@@ -143,7 +153,13 @@ public sealed partial class BoardPage
             ClearDragVisuals();
             if (!movedFar)
             {
+                // A click on the title of the card that is already selected renames it.
+                var rename = _pressedOnTitle && _selectedTask?.Id == task.Id;
                 SelectTask(task);
+                if (rename)
+                {
+                    Shell?.FocusSelectedTaskTitle();
+                }
             }
             else
             {
@@ -269,7 +285,7 @@ public sealed partial class BoardPage
         double landingY = laneTopLeft.Y + 12;
         foreach (var child in laneColumn.Children)
         {
-            if (child is not Border card)
+            if (child is not Border { Tag: TaskSummary } card)
             {
                 continue;
             }
@@ -309,8 +325,7 @@ public sealed partial class BoardPage
             idRow.Children.Add(new TextBlock
             {
                 Text = task.Label(_args!.Project.Key),
-                FontSize = 11,
-                FontFamily = new FontFamily("Cascadia Mono"),
+                FontSize = 12,
                 Foreground = mutedBrush,
                 VerticalAlignment = VerticalAlignment.Center,
             });
@@ -323,6 +338,7 @@ public sealed partial class BoardPage
 
         panel.Children.Add(new TextBlock
         {
+            Tag = CardTitleTag,
             Text = task.Title,
             FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -405,15 +421,18 @@ public sealed partial class BoardPage
             Padding = new Thickness(pad, pad - 2, pad, pad - 2),
             Margin = new Thickness(0),
             CornerRadius = new CornerRadius((int)BoardMetrics.CardCorner),
-            Child = BuildCardContent(task),
         };
+        var menuButton = CreateTaskMenuButton(task);
+        menuButton.HorizontalAlignment = HorizontalAlignment.Right;
+        menuButton.VerticalAlignment = VerticalAlignment.Top;
+        menuButton.Margin = new Thickness(0, -6, -8, 0);
+        border.Child = new Grid { Children = { BuildCardContent(task), menuButton } };
         StyleTaskCard(border, task.Id == _highlightedTaskId);
         border.PointerEntered += (_, _) =>
             border.Translation = new System.Numerics.Vector3(0, -2, 8);
         border.PointerExited += (_, _) =>
             StyleTaskCard(border, task.Id == _highlightedTaskId);
         WireTaskCardInteractions(border, task);
-        AttachTaskContextMenu(border, task);
         return border;
     }
 }

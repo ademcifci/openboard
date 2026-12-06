@@ -155,6 +155,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource OpenBoardCardBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinHeight" Value="36" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="Padding" Value="13,0" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="FontSize" Value="13" />
@@ -210,7 +211,7 @@
                             Opacity="0" />
                         <ContentPresenter
                             Padding="{TemplateBinding Padding}"
-                            HorizontalContentAlignment="Center"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalContentAlignment="Center"
                             Content="{TemplateBinding Content}"
                             Foreground="{TemplateBinding Foreground}" />

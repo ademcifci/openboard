@@ -33,7 +33,11 @@ public static class ObTheme
 
     /// <summary>Kanban/list lanes sit slightly off the shell for depth without a second chrome tone.</summary>
     public static Color LaneColor(ElementTheme theme) =>
-        IsDark(theme) ? Color.FromArgb(20, 255, 255, 255) : Color.FromArgb(18, 60, 50, 90);
+        IsDark(theme) ? Color.FromArgb(14, 255, 255, 255) : Color.FromArgb(18, 60, 50, 90);
+
+    /// <summary>Task cards: a clear step lighter than the lane in both modes.</summary>
+    public static Color CardFill(ElementTheme theme) =>
+        IsDark(theme) ? Color.FromArgb(255, 61, 60, 69) : Color.FromArgb(255, 255, 255, 255);
 
     public static Color CardStroke(ElementTheme theme) =>
         IsDark(theme) ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(22, 17, 22, 51);

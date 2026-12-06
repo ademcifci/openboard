@@ -5,25 +5,26 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:OpenBoard_Win"
     Background="Transparent">
-    <ScrollViewer Padding="28,24">
+    <ScrollViewer x:Name="PageScroll" Padding="28,24" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
         <StackPanel
-            HorizontalAlignment="Stretch"
+            HorizontalAlignment="Left"
             MaxWidth="960"
             Spacing="14">
             <TextBlock Style="{StaticResource OpenBoardPageTitleStyle}" Text="Labels" />
             <TextBlock
                 Foreground="{StaticResource OpenBoardMutedBrush}"
-                Text="Tap a label to filter the board. Rename or remove from the row actions."
+                Text="Select a label to filter the board. Rename or remove from the row menu."
                 TextWrapping="WrapWholeWords" />
-            <Grid ColumnDefinitions="*,120,Auto" ColumnSpacing="8">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                 <TextBox
                     x:Name="NewLabelBox"
                     PlaceholderText="New label"
                     Style="{StaticResource OpenBoardFieldStyle}" />
-                <ComboBox
-                    x:Name="NewLabelColorBox"
+                <DropDownButton
+                    x:Name="NewLabelColorButton"
                     Grid.Column="1"
-                    Style="{StaticResource OpenBoardFieldComboStyle}" />
+                    Width="60"
+                    Height="36" />
                 <Button
                     Grid.Column="2"
                     Click="OnCreateLabelClick"
@@ -37,47 +38,58 @@
             <ItemsControl x:Name="LabelList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="local:LabelListRow">
-                        <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
-                            <Button
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Stretch"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Click="OnLabelClick"
-                                Tag="{x:Bind Id}">
-                                <Border Style="{StaticResource OpenBoardStatCardStyle}">
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Ellipse
-                                            Width="9"
-                                            Height="9"
-                                            VerticalAlignment="Center"
-                                            Fill="{x:Bind Dot}" />
-                                        <TextBlock
-                                            VerticalAlignment="Center"
-                                            FontSize="16"
-                                            FontWeight="SemiBold"
-                                            Foreground="{StaticResource OpenBoardPageTextBrush}"
-                                            Text="{x:Bind Name}" />
-                                    </StackPanel>
-                                </Border>
-                            </Button>
-                            <Button
-                                Grid.Column="1"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center"
-                                Click="OnRenameLabelClick"
-                                Content="Rename"
-                                Style="{StaticResource BoardToolbarButtonStyle}"
-                                Tag="{x:Bind}" />
-                            <Button
-                                Grid.Column="2"
-                                Margin="8,0,0,0"
-                                VerticalAlignment="Center"
-                                Click="OnDeleteLabelClick"
-                                Content="Delete"
-                                Style="{StaticResource BoardToolbarButtonStyle}"
-                                Tag="{x:Bind Id}" />
-                        </Grid>
+                        <Border Margin="0,0,0,8" Padding="0" Style="{StaticResource OpenBoardStatCardStyle}">
+                            <Border.ContextFlyout>
+                                <MenuFlyout>
+                                <MenuFlyoutItem Click="OnRenameLabelClick" Tag="{x:Bind}" Text="Rename…" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Click="OnDeleteLabelClick" Tag="{x:Bind Id}" Text="Delete…" />
+                            </MenuFlyout>
+                            </Border.ContextFlyout>
+                            <Grid ColumnDefinitions="*,Auto">
+                        <Button
+                            Padding="16,12"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnLabelClick"
+                            Tag="{x:Bind Id}">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Ellipse
+                                    Width="9"
+                                    Height="9"
+                                    VerticalAlignment="Center"
+                                    Fill="{x:Bind Dot}" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource OpenBoardPageTextBrush}"
+                                    Text="{x:Bind Name}" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            Grid.Column="1"
+                            Width="32"
+                            Height="32"
+                            Margin="0,0,10,0"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Label actions"
+                            Style="{StaticResource ObSubtleButtonStyle}"
+                            ToolTipService.ToolTip="More actions">
+                            <FontIcon FontSize="14" Glyph="&#xE712;" />
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                <MenuFlyoutItem Click="OnRenameLabelClick" Tag="{x:Bind}" Text="Rename…" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Click="OnDeleteLabelClick" Tag="{x:Bind Id}" Text="Delete…" />
+                            </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                            </Grid>
+                        </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

@@ -18,6 +18,8 @@ internal static class DialogChrome
             ? shell.CurrentPageChromeTheme
             : ShellDialogs.DialogTheme;
 
+    internal const string BorderlessTag = "ob-borderless";
+
     internal static void StyleField(TextBox box) => StyleField(box, Theme);
 
     internal static void StyleField(TextBox box, ElementTheme theme)
@@ -38,6 +40,17 @@ internal static class DialogChrome
         box.Resources["TextControlBorderBrushFocused"] = box.BorderBrush;
         box.Resources["TextControlForeground"] = box.Foreground;
         box.Resources["TextControlPlaceholderForeground"] = box.PlaceholderForeground;
+        if (box.Tag as string == BorderlessTag)
+        {
+            var none = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            box.Background = none;
+            box.BorderBrush = none;
+            box.BorderThickness = new Thickness(0);
+            foreach (var key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused" })
+            {
+                box.Resources[key] = none;
+            }
+        }
     }
 
     internal static void StyleCombo(ComboBox box) => StyleCombo(box, Theme);
@@ -324,6 +337,13 @@ internal static class DialogChrome
         ToolTipService.SetToolTip(close, "Close");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(close, "Close dialog");
         close.Click += (_, _) => dialog.Hide();
+        if (string.IsNullOrEmpty(title))
+        {
+            // Untitled dialogs (the palette) start at their content; Esc and the footer button close them.
+            header.Visibility = Visibility.Collapsed;
+            close.Visibility = Visibility.Collapsed;
+        }
+
         var content = new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,

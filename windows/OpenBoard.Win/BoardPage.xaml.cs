@@ -292,7 +292,11 @@ public sealed partial class BoardPage : Page, IContentPage
 
     public async Task RunPaletteCommandAsync(string id) => await RunBoardPaletteCommandAsync(id);
 
-    private void OnBoardScrollSizeChanged(object sender, SizeChangedEventArgs e) => UpdateLaneWidthFromViewport();
+    private void OnBoardScrollSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        BoardContent.MinHeight = Math.Max(320, BoardScroll.ViewportHeight);
+        UpdateLaneWidthFromViewport();
+    }
 
     private void UpdateLaneWidthFromViewport()
     {
@@ -463,36 +467,27 @@ public sealed partial class BoardPage : Page, IContentPage
                 .Where(task => task.LaneId == lane.Id)
                 .OrderBy(task => task.SortOrder)
                 .ToList();
-            var column = new StackPanel { Width = laneWidth, Spacing = 10 };
-            var header = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            titleRow.Children.Add(new Border
+            var header = new Grid
             {
-                Width = 14,
-                Height = 14,
-                CornerRadius = new CornerRadius(7),
-                Background = LaneAccentBrush(lane.Status),
-            });
+                Margin = new Thickness(2, 0, 0, 10),
+                ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+            };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            titleRow.Children.Add(TaskChrome.StatusIcon(lane.Status, 16));
             titleRow.Children.Add(new TextBlock
             {
                 Text = lane.Name,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 FontSize = 14,
+                MaxWidth = Math.Max(80, laneWidth - 120),
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = TryBrush("OpenBoardPageTextBrush"),
             });
-            Grid.SetColumn(titleRow, 0);
-            header.Children.Add(titleRow);
-            var headerActions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var countCapsule = new Border
+            titleRow.Children.Add(new Border
             {
                 MinWidth = 22,
-                Height = 22,
+                Height = 20,
                 Padding = new Thickness(6, 0, 6, 0),
                 CornerRadius = new CornerRadius(10),
                 Background = TryBrush("OpenBoardComposerBrush")
@@ -501,47 +496,59 @@ public sealed partial class BoardPage : Page, IContentPage
                 Child = new TextBlock
                 {
                     Text = laneTasks.Count.ToString(),
-                    FontFamily = new FontFamily("Cascadia Mono"),
-                    FontSize = 11,
+                    FontSize = 12,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = TryBrush("OpenBoardPageTextBrush"),
+                    Foreground = TryBrush("OpenBoardMutedBrush"),
                 },
-            };
-            headerActions.Children.Add(countCapsule);
+            });
+            Grid.SetColumn(titleRow, 0);
+            header.Children.Add(titleRow);
             var menuButton = new Button
             {
                 Width = 28,
                 Height = 28,
                 Padding = new Thickness(0),
-                Content = new FontIcon { Glyph = "\uE712", FontSize = 12 },
+                Content = new FontIcon { Glyph = "", FontSize = 12 },
                 Style = (Style)Application.Current.Resources["ObButtonChrome"],
                 CornerRadius = new CornerRadius(14),
                 Foreground = TryBrush("OpenBoardMutedBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
             };
             ToolTipService.SetToolTip(menuButton, "Lane actions");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(menuButton, "Lane actions");
-            headerActions.Children.Add(menuButton);
-            Grid.SetColumn(headerActions, 1);
-            header.Children.Add(headerActions);
+            Grid.SetColumn(menuButton, 1);
+            header.Children.Add(menuButton);
             var laneCopy = lane;
             header.DoubleTapped += async (_, _) => await RenameLaneAsync(laneCopy);
             AttachLaneHeaderMenu(header, laneCopy);
             AttachLaneHeaderMenu(menuButton, laneCopy);
             menuButton.Click += (_, _) => menuButton.ContextFlyout?.ShowAt(menuButton);
-            column.Children.Add(header);
 
-            var taskStack = new StackPanel { MinHeight = 120, Spacing = 8 };
+            var taskStack = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Stretch };
             _laneStacks[lane.Id] = taskStack;
             if (laneTasks.Count == 0)
             {
-                taskStack.Children.Add(new TextBlock
+                // Not a Border, so drag hit-testing skips it (only task cards count).
+                var placeholder = new Grid { Height = 56 };
+                placeholder.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
                 {
-                    Text = "No tasks",
+                    RadiusX = BoardMetrics.CardCorner,
+                    RadiusY = BoardMetrics.CardCorner,
+                    Stroke = TryBrush("OpenBoardMutedBrush"),
+                    StrokeThickness = 1,
+                    StrokeDashArray = [4, 3],
+                    Opacity = 0.6,
+                });
+                placeholder.Children.Add(new TextBlock
+                {
+                    Text = "Drop tasks here",
                     FontSize = 12,
-                    Margin = new Thickness(4, 8, 4, 8),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
                     Foreground = TryBrush("OpenBoardMutedBrush"),
                 });
+                taskStack.Children.Add(placeholder);
             }
 
             foreach (var task in laneTasks)
@@ -563,24 +570,22 @@ public sealed partial class BoardPage : Page, IContentPage
             }
 
             var laneId = lane.Id;
-            var laneInner = new StackPanel { Spacing = 0 };
-            laneInner.Children.Add(taskStack);
-            laneInner.Children.Add(LaneChrome.BuildComposer(
+            taskStack.Children.Add(LaneChrome.BuildComposer(
                 laneId,
                 async (id, box) => await CreateTaskInLaneAsync(id, box?.Text ?? string.Empty, laneComposer: box)));
 
-            var laneSurface = ObTheme.Brush(ObTheme.LaneColor(_pageTheme));
-            column.Children.Add(new Border
+            var laneGrid = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() } };
+            laneGrid.Children.Add(header);
+            Grid.SetRow(taskStack, 1);
+            laneGrid.Children.Add(taskStack);
+            LanesHost.Children.Add(new Border
             {
-                MinHeight = laneTasks.Count == 0 ? 140 : Math.Max(200, Math.Min(420, BoardScroll.ViewportHeight - 96)),
-                Padding = new Microsoft.UI.Xaml.Thickness(10, 12, 10, 12),
-                Background = laneSurface,
-                BorderBrush = TryBrush("OpenBoardCardBorderBrush"),
-                BorderThickness = new Microsoft.UI.Xaml.Thickness(1),
-                CornerRadius = new Microsoft.UI.Xaml.CornerRadius((int)BoardMetrics.LaneCorner),
-                Child = laneInner,
+                Width = laneWidth,
+                Padding = new Thickness(10, 10, 10, 12),
+                Background = ObTheme.Brush(ObTheme.LaneColor(_pageTheme)),
+                CornerRadius = new CornerRadius((int)BoardMetrics.LaneCorner),
+                Child = laneGrid,
             });
-            LanesHost.Children.Add(column);
         }
 
         AppendAddLaneColumn();
@@ -688,12 +693,20 @@ public sealed partial class BoardPage : Page, IContentPage
         if (!lane.Status.Equals("backlog", StringComparison.OrdinalIgnoreCase))
         {
             flyout.Items.Add(new MenuFlyoutSeparator());
+            var countsAs = new MenuFlyoutSubItem { Text = "Counts as" };
             foreach (var (label, status) in new[] { ("To do", "todo"), ("In progress", "doing"), ("Done", "done") })
             {
-                var item = new MenuFlyoutItem { Text = label, Tag = status };
+                var item = new ToggleMenuFlyoutItem
+                {
+                    Text = label,
+                    Tag = status,
+                    IsChecked = lane.Status.Equals(status, StringComparison.OrdinalIgnoreCase),
+                };
                 item.Click += async (_, _) => await SetLaneStatusAsync(lane.Id, (string)item.Tag!);
-                flyout.Items.Add(item);
+                countsAs.Items.Add(item);
             }
+
+            flyout.Items.Add(countsAs);
 
             flyout.Items.Add(new MenuFlyoutSeparator());
             var moveLeft = new MenuFlyoutItem { Text = "Move left" };
@@ -907,7 +920,7 @@ public sealed partial class BoardPage : Page, IContentPage
         _highlightedTaskId = null;
         UpdateCardHighlights();
         Shell?.Session.SelectTask(null);
-        BoardStatusText.Text = string.Empty;
+        ShowBoardStatus(string.Empty, error: false);
     }
 
     private async Task MarkSelectedDoneAsync()
@@ -1186,28 +1199,17 @@ public sealed partial class BoardPage : Page, IContentPage
 
         RebuildVisibleTaskOrder(board);
 
-        var scoped = !string.IsNullOrEmpty(_moduleFilterId) || _labelFilterIds.Count > 0;
-        if (scoped)
-        {
-            ShowBoardStatus(
-                visibleCount == 0
-                    ? "No tasks in this scope"
-                    : $"{visibleCount} task{(visibleCount == 1 ? "" : "s")} in scope",
-                error: false);
-        }
-        else
-        {
-            ShowBoardStatus($"{visibleCount} on board · {board.Tasks.Count} total", error: false);
-        }
+        // The scope banner above the board already says how many tasks are in scope, and the empty state says
+        // when there are none, so there is nothing to add here.
+        ShowBoardStatus(string.Empty, error: false);
     }
 
     private void UpdateEmptyState(BoardSnapshot board, int visibleCount)
     {
-        if (visibleCount > 0)
+        if (visibleCount > 0 || (!_listView && board.Tasks.Count == 0))
         {
             EmptyState.Visibility = Visibility.Collapsed;
             BoardScroll.Visibility = Visibility.Visible;
-            BoardStatusText.Visibility = Visibility.Visible;
             return;
         }
 
@@ -1229,7 +1231,6 @@ public sealed partial class BoardPage : Page, IContentPage
             ? "Try a different filter or clear the module/label scope."
             : "All tasks are hidden by the current filter.";
         EmptyStateAddButton.Visibility = filtered ? Visibility.Collapsed : Visibility.Visible;
-        BoardStatusText.Visibility = Visibility.Collapsed;
     }
 
     private void RenderList(BoardSnapshot board)
@@ -1356,9 +1357,26 @@ public sealed partial class BoardPage : Page, IContentPage
     private void ShowBoardStatus(string message, bool error)
     {
         BoardStatusText.Text = message;
+        BoardStatusPill.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         BoardStatusText.Foreground = error
             ? new SolidColorBrush(Microsoft.UI.Colors.IndianRed)
             : (TryBrush("OpenBoardMutedBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.Gray));
+    }
+
+    /// <summary>Self-test: a status message floats over the board's own row and must not move the lanes.</summary>
+    internal void CheckStatusLayout()
+    {
+        UpdateLayout();
+        var before = BoardScroll.ActualHeight;
+        ShowBoardStatus("Status layout check", error: false);
+        UpdateLayout();
+        var after = BoardScroll.ActualHeight;
+        var row = Grid.GetRow(BoardStatusPill);
+        ShowBoardStatus(string.Empty, error: false);
+        if (Math.Abs(before - after) > 0.5)
+            throw new InvalidOperationException($"A status message moved the board ({before:0} px to {after:0} px tall).");
+        if (row != 1)
+            throw new InvalidOperationException("The board status message is not in the board's row, so it can overlap the filter banner.");
     }
 
     private void BeginStoreMutation() => Shell?.Session.PushDeferRefresh();

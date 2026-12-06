@@ -106,17 +106,20 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
 
         AppWindow.SetIcon("Assets/AppIcon.ico");
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 840));
+        ApplyMinimumSize();
+        var startScale = WindowHandle.Scale(this);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)Math.Round(1320 * startScale), (int)Math.Round(840 * startScale)));
         if (!NavigationSelfTestEnabled && AppPreferences.SavedWindowPlacement is { } saved
-            && saved.Width >= 480 && saved.Height >= 360)
+            && saved.Width > 0 && saved.Height > 0)
         {
             var desired = new Windows.Graphics.RectInt32(saved.X, saved.Y, saved.Width, saved.Height);
             var display = Microsoft.UI.Windowing.DisplayArea.GetFromRect(desired, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
             if (display is not null)
             {
                 var area = display.WorkArea;
-                var width = Math.Min(saved.Width, area.Width);
-                var height = Math.Min(saved.Height, area.Height);
+                var minimum = WindowHandle.MinimumSize(this);
+                var width = Math.Min(Math.Max(saved.Width, minimum.Width), area.Width);
+                var height = Math.Min(Math.Max(saved.Height, minimum.Height), area.Height);
                 var x = Math.Clamp(saved.X, area.X, area.X + area.Width - width);
                 var y = Math.Clamp(saved.Y, area.Y, area.Y + area.Height - height);
                 AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, width, height));
@@ -128,9 +131,18 @@ public sealed partial class MainWindow : Window
         if (NavigationSelfTestEnabled
             && int.TryParse(Environment.GetEnvironmentVariable("OPENBOARD_NAV_SELFTEST_WIDTH"), out var testWidth))
         {
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Clamp(testWidth, 480, 2000), 840));
+            {
+                var testScale = WindowHandle.Scale(this);
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(
+                    (int)Math.Round(Math.Clamp(testWidth, 800, 3000) * testScale),
+                    (int)Math.Round((testWidth <= 800 ? 600 : 840) * testScale)));
+            }
         }
-        AppWindow.Changed += (_, _) => TrackWindowPlacement();
+        AppWindow.Changed += (_, _) =>
+        {
+            ApplyMinimumSize(); // the DPI scale changes when the window moves to another monitor
+            TrackWindowPlacement();
+        };
         TrackWindowPlacement();
 
         var search = new KeyboardAccelerator { Key = VirtualKey.K, Modifiers = VirtualKeyModifiers.Control };
@@ -250,6 +262,29 @@ public sealed partial class MainWindow : Window
         AddShellAccelerator(VirtualKey.Right, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => CycleProject(1));
         AddShellAccelerator(VirtualKey.I, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = OpenChangeIconAsync());
         AddShellAccelerator(VirtualKey.R, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, () => _ = BeginRenameProjectAsync());
+        AddShellAccelerator((VirtualKey)0xBC /* VK_OEM_COMMA */, VirtualKeyModifiers.Control, () =>
+        {
+            if (!ShellDialogs.IsDialogOpen)
+            {
+                _ = ShowSettingsAsync();
+            }
+        });
+        AddShellAccelerator(VirtualKey.Delete, VirtualKeyModifiers.None, () =>
+        {
+            // Asks first when "Confirm before deleting tasks" is on; see DeleteSelectedTaskAsync.
+            if (!IsTyping() && !ShellDialogs.IsDialogOpen && Session.SelectedTask is not null && TryGetBoardPage(out _))
+            {
+                _ = DeleteSelectedTaskAsync();
+            }
+        });
+        AddShellAccelerator(VirtualKey.F2, VirtualKeyModifiers.None, () =>
+        {
+            if (!IsTyping() && !ShellDialogs.IsDialogOpen && Session.SelectedTask is not null
+                && TaskPanelFrame.Content is TaskPanelPage panel)
+            {
+                panel.FocusTitleField();
+            }
+        });
         AddShellAccelerator((VirtualKey)0xDD, VirtualKeyModifiers.Control, () =>
         {
             if (Session.SelectedTask is not null)
@@ -290,6 +325,15 @@ public sealed partial class MainWindow : Window
             App.SearchRequested -= OnSearchRequested;
             App.NewTaskRequested -= OnGlobalNewTaskRequested;
         };
+    }
+
+    /// <summary>The presenter takes physical pixels; 800x600 effective pixels is that times the DPI scale.</summary>
+    private void ApplyMinimumSize()
+    {
+        if (AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter presenter) return;
+        var minimum = WindowHandle.MinimumSize(this);
+        if (presenter.PreferredMinimumWidth != minimum.Width) presenter.PreferredMinimumWidth = minimum.Width;
+        if (presenter.PreferredMinimumHeight != minimum.Height) presenter.PreferredMinimumHeight = minimum.Height;
     }
 
     private void TrackWindowPlacement()
@@ -619,6 +663,13 @@ public sealed partial class MainWindow : Window
         }
         ProjectNavHost.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
         SpaceDotsHost.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
+
+        // On Home the project list below takes the spare height and the nav stays short. Inside a project that
+        // list is hidden, so the nav takes the height (scrolling only if it truly overflows) instead of
+        // clipping at 260 px above an empty area.
+        SidebarNavRow.Height = home ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        SidebarProjectsRow.Height = home ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        SidebarNavScroll.MaxHeight = home ? 260 : double.PositiveInfinity;
     }
 
     private void ApplyTaskPanelChrome() =>
@@ -640,7 +691,12 @@ public sealed partial class MainWindow : Window
             ApplyProjectTheme(null);
             SyncPageFrameMenuLabel();
             SetSpacesChromeVisible(home: true);
-            await ReloadProjectsAsync();
+            if (!await LoadProjectsOrExplainAsync())
+            {
+                Application.Current.Exit();
+                return;
+            }
+
             try
             {
                 await Task.Run(() => Backups.CreateIfDue(_storePath));
@@ -694,7 +750,10 @@ public sealed partial class MainWindow : Window
 
     private void OnSearchRequested() => _ = ShowPaletteAsync();
 
-    public async Task ReloadProjectsAsync()
+    private string _lastLoadError = string.Empty;
+
+    /// <summary>False when the store could not be read; the reason is in <c>_lastLoadError</c>.</summary>
+    public async Task<bool> ReloadProjectsAsync()
     {
         if (string.IsNullOrEmpty(_storePath))
         {
@@ -702,9 +761,10 @@ public sealed partial class MainWindow : Window
             {
                 _storePath = StoreClient.DefaultStorePath();
             }
-            catch
+            catch (Exception error)
             {
-                return;
+                _lastLoadError = error.Message;
+                return false;
             }
         }
 
@@ -719,9 +779,11 @@ public sealed partial class MainWindow : Window
                 HighlightActiveProject();
                 RebuildGoToProjectMenu();
             });
+            return true;
         }
-        catch
+        catch (Exception error)
         {
+            _lastLoadError = error.Message;
             await UiThread.InvokeAsync(DispatcherQueue, () =>
             {
                 SidebarProjects.ItemsSource = null;
@@ -729,6 +791,66 @@ public sealed partial class MainWindow : Window
                 RebuildGoToProjectMenu();
             });
             ShowShellError("Could not reload projects", "The store could not be read. Your current data was left unchanged.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// At startup an unreadable data file gets a blocking dialog, not an empty app that looks like lost data
+    /// and invites creating a project in the wrong place. Returns false when the user chose to quit.
+    /// </summary>
+    private async Task<bool> LoadProjectsOrExplainAsync()
+    {
+        while (!await ReloadProjectsAsync())
+        {
+            var body = new StackPanel { Spacing = 8 };
+            body.Children.Add(new TextBlock
+            {
+                Text = "OpenBoard could not open its data file. Nothing has been changed or deleted. " +
+                       "Another copy of OpenBoard may have it open, or the file may be damaged or on a drive that is not connected.",
+                TextWrapping = TextWrapping.Wrap,
+            });
+            body.Children.Add(new TextBlock { Text = _storePath, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Opacity = 0.7 });
+            body.Children.Add(new TextBlock { Text = _lastLoadError, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            var dialog = new ContentDialog
+            {
+                Title = "Can't open your data",
+                Content = body,
+                PrimaryButtonText = "Try again",
+                SecondaryButtonText = "Show in Explorer",
+                CloseButtonText = "Quit OpenBoard",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = Content.XamlRoot,
+            };
+            // Show in Explorer keeps the dialog open so the user can fix things and then press Try again.
+            dialog.SecondaryButtonClick += (_, args) =>
+            {
+                args.Cancel = true;
+                ShowStoreInExplorer(_storePath);
+            };
+            if (await ShellDialogs.ShowAsync(dialog) != ContentDialogResult.Primary)
+            {
+                return false;
+            }
+        }
+
+        ShellNotice.IsOpen = false;
+        return true;
+    }
+
+    internal static void ShowStoreInExplorer(string path)
+    {
+        try
+        {
+            var folder = global::System.IO.Path.GetDirectoryName(path);
+            var argument = global::System.IO.File.Exists(path)
+                ? $"/select,\"{path}\""
+                : $"\"{folder}\"";
+            global::System.Diagnostics.Process.Start("explorer.exe", argument);
+        }
+        catch
+        {
+            // Explorer is a convenience; the path is also shown in the dialog.
         }
     }
 
@@ -742,6 +864,10 @@ public sealed partial class MainWindow : Window
         };
         RootGrid.KeyboardAccelerators.Add(accel);
     }
+
+    // Plain-key shortcuts must not fire while the user types in a field.
+    private bool IsTyping() =>
+        FocusManager.GetFocusedElement(Content.XamlRoot) is TextBox or RichEditBox or PasswordBox or AutoSuggestBox;
 
     private void RebuildGoToProjectMenu()
     {
@@ -781,18 +907,27 @@ public sealed partial class MainWindow : Window
         foreach (var project in _projects.Take(9))
         {
             var copy = project;
-            var accel = new KeyboardAccelerator
+            foreach (var modifiers in new[] { VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, VirtualKeyModifiers.Menu })
             {
-                Key = (VirtualKey)((int)VirtualKey.Number1 + index),
-                Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu,
-            };
-            accel.Invoked += (_, _) =>
-            {
-                OpenProject(copy, tab: ProjectPageTab.Board);
-                return;
-            };
-            RootGrid.KeyboardAccelerators.Add(accel);
-            _projectJumpAccelerators.Add(accel);
+                var plainAlt = modifiers == VirtualKeyModifiers.Menu;
+                var accel = new KeyboardAccelerator
+                {
+                    Key = (VirtualKey)((int)VirtualKey.Number1 + index),
+                    Modifiers = modifiers,
+                };
+                accel.Invoked += (_, _) =>
+                {
+                    if (!plainAlt || !IsTyping())
+                    {
+                        OpenProject(copy, tab: ProjectPageTab.Board);
+                    }
+
+                    return;
+                };
+                RootGrid.KeyboardAccelerators.Add(accel);
+                _projectJumpAccelerators.Add(accel);
+            }
+
             index++;
         }
     }
@@ -876,7 +1011,6 @@ public sealed partial class MainWindow : Window
         Title = $"{project.Name} — OpenBoard";
         SetSpacesChromeVisible(home: false);
         StartStorePoll();
-        ActiveProjectName.Text = project.Name;
         ApplyProjectTheme(project);
         ApplyTaskPanelChrome();
         RebuildSidebarNav();
@@ -1029,7 +1163,6 @@ public sealed partial class MainWindow : Window
         else
         {
             SetSpacesChromeVisible(home: false);
-            ActiveProjectName.Text = project.Name;
         }
 
         ApplyProjectTheme(project);
@@ -1111,7 +1244,7 @@ public sealed partial class MainWindow : Window
             if (modules.Count > 0)
             {
                 AddSidebarFoldableScopeSection(
-                    "MODULES",
+                    "Modules",
                     modules.Count,
                     AppPreferences.SidebarModulesExpanded,
                     () =>
@@ -1128,7 +1261,7 @@ public sealed partial class MainWindow : Window
             if (labels.Count > 0)
             {
                 AddSidebarFoldableScopeSection(
-                    "LABELS",
+                    "Labels",
                     labels.Count,
                     AppPreferences.SidebarLabelsExpanded,
                     () =>
@@ -1210,7 +1343,6 @@ public sealed partial class MainWindow : Window
         }
 
         _activeProject = saved;
-        ActiveProjectName.Text = saved.Name;
         await ReloadProjectsAsync();
         ApplyProjectTheme(_activeProject);
         RebuildSidebarNav();
@@ -1277,7 +1409,7 @@ public sealed partial class MainWindow : Window
         var sectionTitle = new TextBlock
         {
             Text = title,
-            FontSize = 11,
+            FontSize = 13,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = (Brush)Application.Current.Resources["SidebarSecondaryBrush"],
             VerticalAlignment = VerticalAlignment.Center,
@@ -1327,7 +1459,7 @@ public sealed partial class MainWindow : Window
     {
         var expanded = AppPreferences.SidebarPinsExpanded;
         SidebarNavList.Children.Add(BuildSidebarFoldHeader(
-            "PINS",
+            "Pins",
             pins.Count,
             expanded,
             () =>
@@ -1378,8 +1510,40 @@ public sealed partial class MainWindow : Window
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(unpin);
         row.ContextFlyout = flyout;
+        // Drag a pin onto another to take its place; Move up and Move down stay for the keyboard.
+        row.CanDrag = true;
+        row.AllowDrop = true;
+        row.DragStarting += (_, args) =>
+        {
+            _draggedPinId = pin.Id;
+            args.Data.SetText(pin.Id);
+        };
+        row.DragOver += (_, args) =>
+            args.AcceptedOperation = _draggedPinId is not null && _draggedPinId != pin.Id
+                ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move
+                : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+        row.Drop += async (_, _) =>
+        {
+            var dragged = _draggedPinId;
+            _draggedPinId = null;
+            if (dragged is null || dragged == pin.Id)
+            {
+                return;
+            }
+
+            var ordered = allPins.OrderBy(item => item.SortOrder).ToList();
+            var from = ordered.FindIndex(item => item.Id == dragged);
+            var to = ordered.FindIndex(item => item.Id == pin.Id);
+            if (from >= 0 && to >= 0 && ordered[from] is { } moved)
+            {
+                await MovePinAsync(moved, allPins, to - from);
+            }
+        };
+        row.DropCompleted += (_, _) => _draggedPinId = null;
         SidebarNavList.Children.Add(row);
     }
+
+    private string? _draggedPinId;
 
     private async Task MovePinAsync(PinSummary pin, IReadOnlyList<PinSummary> allPins, int delta)
     {
@@ -1434,7 +1598,7 @@ public sealed partial class MainWindow : Window
 
     private void AddSidebarNavRow(string title, Symbol symbol, bool selected, Action action)
     {
-        var icon = new SymbolIcon(symbol) { Margin = new Thickness(0, 0, 8, 0) };
+        var icon = new FontIcon { Glyph = ((char)(int)symbol).ToString(), FontSize = 16, Margin = new Thickness(0, 0, 10, 0) };
         var row = new Button
         {
             Tag = title,
@@ -1550,6 +1714,15 @@ public sealed partial class MainWindow : Window
     {
         var logPath = Environment.GetEnvironmentVariable("OPENBOARD_NAV_SELFTEST_LOG")
             ?? global::System.IO.Path.Combine(global::System.IO.Path.GetTempPath(), "OpenBoard-nav-selftest.log");
+        if (AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter presenter
+            || presenter.PreferredMinimumWidth != WindowHandle.MinimumSize(this).Width
+            || presenter.PreferredMinimumHeight != WindowHandle.MinimumSize(this).Height
+            || AppWindow.Size.Width < WindowHandle.MinimumSize(this).Width || AppWindow.Size.Height < WindowHandle.MinimumSize(this).Height)
+        {
+            global::System.IO.File.WriteAllText(logPath, $"failed: window minimum is not round(800*scale) x round(600*scale) = {WindowHandle.MinimumSize(this).Width} x {WindowHandle.MinimumSize(this).Height}" + "\n");
+            Environment.Exit(1);
+            return;
+        }
         if (_projects.Count == 0)
         {
             global::System.IO.File.WriteAllText(logPath, "failed: no projects\n");
@@ -1599,17 +1772,29 @@ public sealed partial class MainWindow : Window
             {
                 try
                 {
+                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("OPENBOARD_UI_CAPTURE_DIR")))
+                        await Task.Delay(500); // Let the navigation transition finish before capturing.
+                    var lanes = Descendants(RootFrame).OfType<StackPanel>().FirstOrDefault(item => item.Name == "LanesHost");
+                    var boardScroll = Descendants(RootFrame).OfType<ScrollViewer>().FirstOrDefault(item => item.Name == "BoardScroll");
+                    if (lanes is null || lanes.Children.Count == 0 || boardScroll?.Visibility != Visibility.Visible)
+                        throw new InvalidOperationException("Empty board did not show its lanes.");
                     await CaptureSelfTestViewAsync("board");
                     var dialogResult = await CheckNewTaskDialogAsync();
                     var conflictResult = await CheckEditConflictAsync();
                     var panelResult = await CheckPanelAutosaveAsync();
+                    var notesSwapResult = await CheckNotesSwapAsync();
+                    var titleBarResult = CheckTitleBarRegions();
                     var markdownResult = CheckMarkdownPreview();
                     var moduleResult = await CheckNewModuleCommandAsync();
                     var settingsResult = await CheckSidebarPreferenceAsync();
                     var chromeResult = CheckShellReadability();
                     await CaptureSelfTestViewAsync("modules");
                     await CaptureDialogGalleryAsync();
-                    global::System.IO.File.WriteAllText(logPath, snapshot + "\n" + dialogResult + "\n" + conflictResult + "\n" + panelResult + "\n" + markdownResult + "\n" + moduleResult + "\n" + settingsResult + "\n" + chromeResult + "\n");
+                    var overviewResult = await CheckOverviewAsync();
+                    if (Environment.GetEnvironmentVariable("OPENBOARD_APP_THEME") == "dark"
+                        && Environment.GetEnvironmentVariable("OPENBOARD_NAV_SELFTEST_WIDTH") == "800")
+                        await CheckSampleImportAsync();
+                    global::System.IO.File.WriteAllText(logPath, snapshot + "\n" + dialogResult + "\n" + conflictResult + "\n" + panelResult + "\n" + notesSwapResult + "\n" + titleBarResult + "\n" + markdownResult + "\n" + moduleResult + "\n" + settingsResult + "\n" + chromeResult + "\n" + overviewResult + "\n");
                     Environment.Exit(0);
                 }
                 catch (Exception error)
@@ -1623,6 +1808,101 @@ public sealed partial class MainWindow : Window
 
         global::System.IO.File.WriteAllText(logPath, "failed: board never loaded\n");
         Environment.Exit(1);
+    }
+
+    private async Task CheckSampleImportAsync()
+    {
+        var json = await global::System.IO.File.ReadAllTextAsync(global::System.IO.Path.Combine(AppContext.BaseDirectory, "sample-data.json"));
+        var importing = ImportPickedJsonAsync(json);
+        Button? import = null;
+        for (var attempt = 0; attempt < 40 && import is null; attempt++)
+        {
+            await Task.Delay(125);
+            import = ShellDialogs.OpenDialog is { } dialog
+                ? Descendants(dialog).OfType<Button>().FirstOrDefault(button => button.Content as string == "Import")
+                : null;
+        }
+        var peer = import is null ? null : Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(import);
+        (peer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+            as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+            ?? throw new InvalidOperationException("Import dialog button cannot be invoked.")).Invoke();
+        await importing;
+        if (_activeProject is not null || RootFrame.Content is not MainPage
+            || !ShellNotice.IsOpen || ShellNotice.Title != "Import complete"
+            || !_projects.Any(project => project.Name == "OpenBoard App"))
+            throw new InvalidOperationException("Sample import did not show the imported projects and confirmation.");
+    }
+
+    private async Task<string> CheckOverviewAsync()
+    {
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var board = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var suffix = Guid.NewGuid().ToString("N");
+        var labelName = "Overview label " + suffix;
+        var moduleName = "Overview module " + suffix;
+        var label = await Task.Run(() => StoreClient.CreateLabel(_storePath, project.Id, labelName));
+        var module = await Task.Run(() => StoreClient.CreateModule(_storePath, project.Id, moduleName));
+        var request = new SaveTaskRequest
+        {
+            Title = "Overview due task",
+            DueDate = DateTime.Today.ToString("yyyy-MM-dd"),
+            LabelIds = [label.Labels.Single(item => item.Name == labelName).Id],
+            ModuleId = module.Modules.Single(item => item.Name == moduleName).Id,
+        };
+        await Task.Run(() => StoreClient.CreateTaskWithFields(_storePath, project.Id, board.Lanes[0].Id, request, false));
+        var completed = await Task.Run(() => StoreClient.CreateTaskWithFields(_storePath, project.Id, board.Lanes[0].Id,
+            new SaveTaskRequest { Title = "Overview completed task" }, false));
+        await Task.Run(() => StoreClient.MoveTask(_storePath, completed.Id, board.Lanes.First(lane => lane.Status == "done").Id, 0));
+        Session.SelectTask(null);
+        ShellNotice.IsOpen = false;
+        OpenProject(project, tab: ProjectPageTab.Overview);
+        StackPanel? due = null;
+        StackPanel? recent = null;
+        StackPanel? labels = null;
+        StackPanel? modules = null;
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            await Task.Delay(125);
+            var panels = Descendants(RootFrame).OfType<StackPanel>().ToList();
+            due = panels.FirstOrDefault(item => item.Name == "DueSoonItems");
+            recent = panels.FirstOrDefault(item => item.Name == "RecentlyDoneItems");
+            labels = panels.FirstOrDefault(item => item.Name == "LabelItems");
+            modules = panels.FirstOrDefault(item => item.Name == "ModuleItems");
+            if (due?.Children.OfType<Button>().Any() == true) break;
+        }
+        static bool HasText(StackPanel? panel, string text) => panel is not null
+            && Descendants(panel).OfType<TextBlock>().Any(item => item.Text.Contains(text));
+        if (!HasText(due, "Overview due task") || !HasText(recent, "Overview completed task")
+            || !HasText(labels, labelName) || !HasText(modules, moduleName))
+            throw new InvalidOperationException("Project overview did not show due, completed, label, and module summaries.");
+        await Task.Delay(500);
+        CheckPageAlignment();
+        await CaptureSelfTestViewAsync("overview");
+        var labelButton = labels!.Children.OfType<Button>().First(button =>
+            button.Content is TextBlock text && text.Text.Contains(labelName));
+        var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(labelButton);
+        (peer?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+            as Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+            ?? throw new InvalidOperationException("Overview label cannot be invoked.")).Invoke();
+        if (!Session.LabelFilterIds.Contains(request.LabelIds[0]))
+            throw new InvalidOperationException("Overview label did not open its board scope.");
+        foreach (var tab in new[] { ProjectPageTab.Modules, ProjectPageTab.Labels })
+        {
+            OpenProject(project, tab: tab);
+            await Task.Delay(500);
+            CheckPageAlignment();
+            await CaptureSelfTestViewAsync(tab.ToString().ToLowerInvariant());
+        }
+        return "Overview: due, completed, label and module summaries and label navigation passed; empty board lanes visible.";
+    }
+
+    private void CheckPageAlignment()
+    {
+        var scroll = Descendants(RootFrame).OfType<ScrollViewer>().First(item => item.Name == "PageScroll");
+        var content = scroll.Content as FrameworkElement ?? throw new InvalidOperationException("Page content is missing.");
+        var position = content.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point(0, 0));
+        if (Math.Abs(position.X - scroll.Padding.Left) > 2 || position.X + content.ActualWidth > scroll.ActualWidth - scroll.Padding.Right + 2)
+            throw new InvalidOperationException($"Page content is misaligned: left={position.X}, width={content.ActualWidth}, viewport={scroll.ActualWidth}.");
     }
 
     private async Task CaptureDialogGalleryAsync()
@@ -1655,9 +1935,10 @@ public sealed partial class MainWindow : Window
             {
                 await Task.Delay(200);
                 if (dialog.Content is not FrameworkElement host || host.ActualWidth <= 0
-                    || !Descendants(host).OfType<Button>().Any(button =>
+                    || (name != "palette" // untitled; closes with Esc and the footer button
+                        && !Descendants(host).OfType<Button>().Any(button =>
                         Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Close dialog"
-                        && InsideHorizontalBounds(button, host)))
+                        && InsideHorizontalBounds(button, host))))
                     throw new InvalidOperationException($"{name} dialog is missing its close button or content.");
                 foreach (var field in Descendants(host).OfType<TextBox>().Where(field => field.ActualWidth > 0 && field.Visibility == Visibility.Visible))
                     if (!InsideHorizontalBounds(field, host))
@@ -1724,6 +2005,10 @@ public sealed partial class MainWindow : Window
             throw new InvalidOperationException("Sidebar navigation cannot scroll.");
         if (TaskMenuBarItem.Items.OfType<MenuFlyoutItem>().Any(item => item.IsEnabled != (Session.SelectedTask is not null && Session.Project is not null)))
             throw new InvalidOperationException("Task menu availability does not match selection.");
+        // Inside a project the nav takes the free height; it may only scroll if it fills that height.
+        if (_activeProject is not null && SidebarNavScroll.ScrollableHeight > 0 && SidebarNavScroll.ActualHeight <= 260)
+            throw new InvalidOperationException($"The sidebar nav scrolls inside a {SidebarNavScroll.ActualHeight:0} px box in a project, clipping its rows.");
+        if (TryGetBoardPage(out var statusBoard)) statusBoard.CheckStatusLayout();
         TrackWindowPlacement();
         if (_normalWindowPlacement is not { } placement || placement.Width != AppWindow.Size.Width || placement.Height != AppWindow.Size.Height)
             throw new InvalidOperationException("Window placement was not tracked.");
@@ -1766,12 +2051,12 @@ public sealed partial class MainWindow : Window
             await ReloadSidebarPinsAsync();
             await Task.Delay(300);
         }
-        bool HasSection(string name) => Descendants(SidebarNavList).OfType<TextBlock>().Any(text => text.Text == name);
+        bool HasSection(string name) => Descendants(SidebarNavList).OfType<TextBlock>().Any(text => text.Text == name && text.Parent is Grid); // nav rows of the same name sit in a StackPanel
         await SetPreferenceAsync(false);
-        if (AppPreferences.ShowSidebarModulesAndLabels || HasSection("MODULES") || HasSection("LABELS"))
+        if (AppPreferences.ShowSidebarModulesAndLabels || HasSection("Modules") || HasSection("Labels"))
             throw new InvalidOperationException("Sidebar preference did not hide modules and labels.");
         await SetPreferenceAsync(true);
-        if (!AppPreferences.ShowSidebarModulesAndLabels || !HasSection("MODULES") || !HasSection("LABELS"))
+        if (!AppPreferences.ShowSidebarModulesAndLabels || !HasSection("Modules") || !HasSection("Labels"))
             throw new InvalidOperationException("Sidebar preference did not restore modules and labels.");
         return "Settings: sidebar modules and labels can be hidden and restored.";
     }
@@ -1803,8 +2088,8 @@ public sealed partial class MainWindow : Window
         if (host.Children.Count != 4 || host.Children[0] is not TextBlock ordered
             || ordered.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().First().Text != "1. First"
             || host.Children[1] is not TextBlock nested || nested.Margin.Left <= 0
-            || host.Children[2] is not TextBlock check
-            || !check.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().First().Text.StartsWith("☑"))
+            || host.Children[2] is not StackPanel { Children: [CheckBox { IsChecked: true }, TextBlock check] }
+            || check.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().First().Text != "Done")
             throw new InvalidOperationException("Markdown lists or checkboxes were not rendered correctly.");
         var fence = (Border)host.Children[3];
         var layout = (StackPanel)fence.Child;
@@ -1829,7 +2114,13 @@ public sealed partial class MainWindow : Window
         editor.PreviewOnly = false;
         if (editor.Text != "Notes" || modeChanges != 2)
             throw new InvalidOperationException("Markdown preview mode did not preserve text and notify its host.");
-        return "Markdown: lists, headings, emphasis, code highlighting, and preview mode passed.";
+        var checklist = new LiveMarkdownNotesControl { Text = "- [ ] a\n- [ ] b" };
+        var tickedBox = Descendants(checklist).OfType<CheckBox>().FirstOrDefault(box => box.IsChecked == false)
+            ?? throw new InvalidOperationException("Checklist preview has no check boxes.");
+        tickedBox.IsChecked = true; // raises Checked, the same event assistive technology and a click both reach
+        if (checklist.Text.Replace("\r", "\n") != "- [x] a\n- [ ] b") // the editor stores line breaks as CR
+            throw new InvalidOperationException($"Ticking a checklist box did not update the note (text is now '{checklist.Text}').");
+        return "Markdown: lists, headings, emphasis, code highlighting, checklists, and preview mode passed.";
     }
 
     private async Task<string> CheckPanelAutosaveAsync()
@@ -2024,6 +2315,75 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async Task<string> CheckNotesSwapAsync()
+    {
+        var project = _activeProject ?? throw new InvalidOperationException("No active project.");
+        var board = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+        var task = board.Tasks.OrderByDescending(item => item.Number).First();
+        Session.SetBoard(board);
+        Session.SelectTask(task);
+        TaskPanelPage? panel = null;
+        for (var attempt = 0; attempt < 80; attempt++)
+        {
+            await Task.Delay(125);
+            panel = TaskPanelFrame.Content as TaskPanelPage;
+            if (panel is not null && panel.IsLoaded && Descendants(panel).OfType<TextBox>().Any(box => box.Name == "InspectorTitleBox")) break;
+        }
+        var notes = panel is null ? null : Descendants(panel).OfType<LiveMarkdownNotesControl>().FirstOrDefault()
+            ?? throw new InvalidOperationException("Task panel notes control not found.");
+        var other = Descendants(panel!).OfType<TextBox>().First(box => box.Name == "InspectorTitleBox");
+        notes!.Text = "Notes **preview** check";
+        await Task.Delay(300);
+        if (notes.EditorBox.Visibility != Visibility.Collapsed || notes.PreviewBox.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Unfocused notes did not show only the formatted preview.");
+        notes.PreviewBox.Focus(FocusState.Keyboard); // Tab into the preview
+        await Task.Delay(300);
+        if (notes.EditorBox.Visibility != Visibility.Visible || notes.PreviewBox.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Tabbing into the preview did not open the editor.");
+        other.Focus(FocusState.Programmatic);
+        await Task.Delay(400);
+        if (notes.EditorBox.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Leaving the editor did not return to the preview.");
+        if (!notes.HandlePreviewKey(Windows.System.VirtualKey.Enter) || notes.EditorBox.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Enter on the preview did not open the editor.");
+        other.Focus(FocusState.Programmatic);
+        await Task.Delay(400);
+        if (!notes.HandlePreviewKey(Windows.System.VirtualKey.Space) || notes.EditorBox.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Space on the preview did not open the editor.");
+        var text = "Swapped notes " + Guid.NewGuid().ToString("N");
+        notes.EditorBox.Text = text;
+        string? saved = null;
+        for (var attempt = 0; attempt < 60 && saved != text; attempt++)
+        {
+            await Task.Delay(150);
+            var reloaded = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
+            saved = reloaded.Tasks.FirstOrDefault(item => item.Id == task.Id)?.Notes;
+        }
+        if (saved != text)
+            throw new InvalidOperationException("Notes edited after the preview/editor swap were not autosaved.");
+        return "Notes: preview when unfocused; Tab, Enter and Space open the editor; leaving returns to preview; autosave still works.";
+    }
+
+    private string CheckTitleBarRegions()
+    {
+        var scale = RootGrid.XamlRoot.RasterizationScale;
+        var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        var passthrough = source.GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough);
+        bool InPassthrough(double x, double y) => passthrough.Any(rect =>
+            x * scale >= rect.X && x * scale < rect.X + rect.Width && y * scale >= rect.Y && y * scale < rect.Y + rect.Height);
+        var menuBounds = ShellMenuBar.TransformToVisual(RootGrid).TransformBounds(
+            new Windows.Foundation.Rect(0, 0, ShellMenuBar.ActualWidth, ShellMenuBar.ActualHeight));
+        var detail = $"{passthrough.Length} passthrough rect(s)";
+        if (passthrough.Length == 0)
+            return "Title bar: WinUI reported no passthrough regions through InputNonClientPointerSource, so menu clickability and drag area could not be verified automatically.";
+        if (!InPassthrough(menuBounds.X + 20, menuBounds.Y + menuBounds.Height / 2))
+            throw new InvalidOperationException($"Menu bar is not a passthrough region ({detail}).");
+        var emptyX = Math.Min(RootGrid.ActualWidth - 200, menuBounds.Right + 160);
+        if (InPassthrough(emptyX, 10))
+            throw new InvalidOperationException($"Empty title-bar space is not a drag region ({detail}).");
+        return $"Title bar: menu bar is a passthrough region and empty title-bar space stays draggable ({detail}).";
+    }
+
     private async Task<string> CheckNewTaskDialogAsync()
     {
         var project = _activeProject ?? throw new InvalidOperationException("No active project.");
@@ -2048,30 +2408,38 @@ public sealed partial class MainWindow : Window
                 Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) == "Close dialog");
             if (close is null || !InsideHorizontalBounds(close, host))
                 throw new InvalidOperationException("New task close button is missing or clipped.");
-            var combos = elements.OfType<ComboBox>().ToList();
+            var pickers = ((NewTaskDialog)dialog).PickerButtons.ToList();
+            if (!ReferenceEquals(FocusManager.GetFocusedElement(dialog.XamlRoot), elements.OfType<TextBox>().FirstOrDefault(box => box.PlaceholderText == "What needs doing?")))
+                throw new InvalidOperationException("New task title field does not have focus on open.");
+            if (((NewTaskDialog)dialog).BodyScroll is { ScrollableHeight: > 1 } unfocusedBody)
+                throw new InvalidOperationException($"New task dialog needs scrolling while unfocused at {dialog.XamlRoot.Size.Width:F0}x{dialog.XamlRoot.Size.Height:F0} (overflow {unfocusedBody.ScrollableHeight:F0}px).");
+            if (((NewTaskDialog)dialog).Notes.EditorBox.ActualHeight < 70)
+                throw new InvalidOperationException("New task notes box is shorter than about three lines.");
+            if (((NewTaskDialog)dialog).Notes.ToolbarVisible)
+                throw new InvalidOperationException("Markdown toolbar is visible before the notes have focus.");
+            ((NewTaskDialog)dialog).Notes.EditorBox.Focus(FocusState.Programmatic);
+            await Task.Delay(300);
+            elements = Descendants(host).OfType<FrameworkElement>().ToList(); // toolbar buttons are only realized once shown
+            if (!((NewTaskDialog)dialog).Notes.ToolbarVisible)
+                throw new InvalidOperationException("Markdown toolbar did not appear when the notes got focus.");
             var toolbarScroll = elements.OfType<ScrollViewer>().First(item => item.Name == "MarkdownToolbarScroll");
             var toolbarMore = elements.OfType<Button>().First(item => item.Name == "MarkdownToolbarMore");
             if (!InsideHorizontalBounds(toolbarScroll, host)
                 || (toolbarScroll.ScrollableWidth > 1 && !InsideHorizontalBounds(toolbarMore, host)))
                 throw new InvalidOperationException($"Markdown toolbar is clipped: host={host.ActualWidth}, toolbar={toolbarScroll.ActualWidth}, extent={toolbarScroll.ExtentWidth}, viewport={toolbarScroll.ViewportWidth}, more={toolbarMore.Visibility}.");
-            if (combos.Count != 4)
-                throw new InvalidOperationException($"Expected four task dropdowns, found {combos.Count}.");
-            var titleLabel = elements.OfType<TextBlock>().FirstOrDefault(text => text.Text == "Title");
+            if (pickers.Count != 6)
+                throw new InvalidOperationException($"Expected six task property dropdowns, found {pickers.Count}.");
             var titleField = elements.OfType<TextBox>().FirstOrDefault(box => box.PlaceholderText == "What needs doing?");
             var surface = ObTheme.DialogSurface(dialog.RequestedTheme);
-            if (titleLabel?.Foreground is not SolidColorBrush labelBrush || Contrast(labelBrush.Color, surface) < 4.5)
-                throw new InvalidOperationException("New task title label has insufficient contrast.");
-            if (titleField?.Foreground is not SolidColorBrush textBrush || titleField.Background is not SolidColorBrush fieldBrush
-                || Contrast(textBrush.Color, fieldBrush.Color) < 4.5)
+            if (titleField?.Foreground is not SolidColorBrush textBrush || Contrast(textBrush.Color, surface) < 4.5)
                 throw new InvalidOperationException("New task title field has insufficient contrast.");
-            foreach (var combo in combos)
+            foreach (var picker in pickers)
             {
-                var glyph = Descendants(combo).OfType<FrameworkElement>().FirstOrDefault(element => element.Name == "DropDownGlyph");
-                if (glyph is null || !InsideHorizontalBounds(glyph, host))
-                    throw new InvalidOperationException("A task dropdown arrow is missing or clipped.");
+                if (picker.ActualWidth < 40 || !InsideHorizontalBounds(picker, host))
+                    throw new InvalidOperationException("A task property dropdown is missing or clipped.");
             }
             var notes = elements.OfType<TextBox>().First(box => box.AcceptsReturn);
-            var due = elements.OfType<TextBox>().First(box => box.PlaceholderText == "YYYY-MM-DD");
+            var calendar = ((NewTaskDialog)dialog).DueCalendar;
             var primary = Descendants(dialog).OfType<Button>().FirstOrDefault(button => button.Content as string == "Create")
                 ?? throw new InvalidOperationException("New task Create button was not found.");
             if (primary.Background is SolidColorBrush primaryFill && primaryFill.Color.A == 255
@@ -2111,18 +2479,19 @@ public sealed partial class MainWindow : Window
             if (notes.Text.Replace("\r\n", "\n").Replace('\r', '\n') != "First\nSecond")
                 throw new InvalidOperationException("Markdown list formatting could not be undone.");
             notes.Text = "Smoke test notes";
-            due.Text = "2026-02-30";
+            titleField.Text = string.Empty;
             invoke.Invoke();
             await Task.Delay(200);
-            if (showing.IsCompleted || !elements.OfType<InfoBar>().Any(info => info.IsOpen && info.Title == "Invalid due date"))
-                throw new InvalidOperationException("An invalid due date was not rejected in the dialog.");
+            if (showing.IsCompleted || string.IsNullOrEmpty(titleField.Description?.ToString()))
+                throw new InvalidOperationException("An empty title was not rejected in the dialog.");
+            titleField.Text = title;
             var afterInvalid = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
             if (afterInvalid.Tasks.Count != board.Tasks.Count)
                 throw new InvalidOperationException("Invalid task submission changed the store.");
-            due.Text = "2026-12-05";
-            combos[1].SelectedItem = combos[1].Items.OfType<ComboBoxItem>().First(item => (string?)item.Tag == "high");
-            combos[2].SelectedItem = combos[2].Items.OfType<ComboBoxItem>().First(item => (string?)item.Tag == "bug");
-            invoke.Invoke();
+            calendar.SelectedDates.Add(new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero));
+            ((NewTaskDialog)dialog).PriorityPicker.Select("high");
+            ((NewTaskDialog)dialog).TypePicker.Select("bug");
+            ((NewTaskDialog)dialog).SubmitFromTitle(); // what Enter in the title field runs
             if (await Task.WhenAny(showing, Task.Delay(5000)) != showing || await showing != ContentDialogResult.Primary)
                 throw new InvalidOperationException("New task did not complete after a valid submission.");
             var savedBoard = await Task.Run(() => StoreClient.LoadBoard(_storePath, project.Id));
@@ -2130,7 +2499,7 @@ public sealed partial class MainWindow : Window
             if (saved is null || saved.Title != title || saved.Notes != "Smoke test notes"
                 || saved.DueDate != "2026-12-05" || saved.Priority != "high" || saved.Kind != "bug")
                 throw new InvalidOperationException("New task fields were not saved correctly.");
-            return $"New task ({dialog.RequestedTheme}, window {dialog.XamlRoot.Size.Width:F0}px): close button and {combos.Count} dropdown arrows fit; text contrast, date validation, and task creation passed.";
+            return $"New task ({dialog.RequestedTheme}, window {dialog.XamlRoot.Size.Width:F0}px): close button and {pickers.Count} property dropdowns fit; title focus, text contrast, title validation, calendar due date, and Enter-in-title creation passed.";
         }
         finally
         {
@@ -2246,20 +2615,25 @@ public sealed partial class MainWindow : Window
 
             var context = await Task.Run(() =>
                 StoreClient.LoadProjectContext(_storePath, _activeProject.Id));
-            var dialog = new NewTaskDialog(_storePath, _activeProject.Id, board, context)
+            NewTaskDialog dialog;
+            do
             {
-                XamlRoot = Content.XamlRoot,
-            };
-            await ShellDialogs.ShowAsync(dialog);
-            if (dialog.SavedTask is not { } saved)
-            {
-                return;
-            }
+                dialog = new NewTaskDialog(_storePath, _activeProject.Id, board, context)
+                {
+                    XamlRoot = Content.XamlRoot,
+                };
+                await ShellDialogs.ShowAsync(dialog);
+                if (dialog.SavedTask is null)
+                {
+                    return;
+                }
 
-            var snapshot = await Task.Run(() => StoreClient.LoadBoard(_storePath, _activeProject.Id));
-            Session.SetBoard(snapshot);
-            var task = snapshot.Tasks.FirstOrDefault(t => t.Id == saved.Id) ?? saved;
-            Session.SelectTask(task);
+                board = await Task.Run(() => StoreClient.LoadBoard(_storePath, _activeProject.Id));
+                Session.SetBoard(board);
+            }
+            while (dialog.CreateMore);
+
+            Session.SelectTask(board.Tasks.FirstOrDefault(t => t.Id == dialog.SavedTask.Id) ?? dialog.SavedTask);
         }
         catch (Exception error)
         {
@@ -2342,7 +2716,7 @@ public sealed partial class MainWindow : Window
         }
 
         var onBoard = _activeProject is not null;
-        var dialog = new CommandPaletteDialog(_storePath, onBoard) { XamlRoot = Content.XamlRoot };
+        var dialog = new CommandPaletteDialog(_storePath, onBoard, Session.SelectedTask is not null) { XamlRoot = Content.XamlRoot };
         var result = await ShellDialogs.ShowAsync(dialog);
         if (result != ContentDialogResult.Primary || dialog.Selection is null)
         {
@@ -2357,7 +2731,10 @@ public sealed partial class MainWindow : Window
         switch (selection)
         {
             case PaletteSelection.Command command:
-                if (command.Id is "project-picker")
+                if (await TryRunShellPaletteCommandAsync(command.Id))
+                {
+                }
+                else if (command.Id is "project-picker")
                 {
                     await ShowProjectPickerAsync();
                 }
@@ -2439,6 +2816,45 @@ public sealed partial class MainWindow : Window
                 }
                 break;
         }
+    }
+
+    /// <summary>Palette commands that call the same actions as the menus; false when the id is not one of them.</summary>
+    private async Task<bool> TryRunShellPaletteCommandAsync(string id)
+    {
+        switch (id)
+        {
+            case "sidebar": ToggleSidebar(); break;
+            case "new-module": OnMenuNewModuleClick(this, new RoutedEventArgs()); break;
+            case "archive-project": OnMenuArchiveProjectClick(this, new RoutedEventArgs()); break;
+            case "tab-overview": SwitchTab(ProjectPageTab.Overview); break;
+            case "tab-board": SwitchTab(ProjectPageTab.Board); break;
+            case "tab-modules": SwitchTab(ProjectPageTab.Modules); break;
+            case "tab-labels": SwitchTab(ProjectPageTab.Labels); break;
+            case "layout-kanban":
+            case "layout-list":
+                SwitchTab(ProjectPageTab.Board);
+                Session.SetBoardDisplay(id == "layout-list", Session.BoardFilter);
+                break;
+            case "task-done": await MarkSelectedTaskDoneAsync(); break;
+            case "task-rename":
+                // The dialog is closing; focus the title once the panel has settled.
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FocusSelectedTaskTitle);
+                break;
+            case "task-pin":
+                if (Session.SelectedTask is { } task && TryGetBoardPage(out var board))
+                {
+                    await board.TogglePinAsync(task);
+                }
+
+                break;
+            case "task-next-lane": await NudgeSelectedTaskLaneAsync(1); break;
+            case "task-prev-lane": await NudgeSelectedTaskLaneAsync(-1); break;
+            case "task-archive": await ArchiveSelectedTaskAsync(); break;
+            case "task-delete": await DeleteSelectedTaskAsync(); break;
+            default: return false;
+        }
+
+        return true;
     }
 
     private async Task RunHomePaletteCommandAsync(string id)
@@ -2553,13 +2969,19 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        await ImportPickedJsonAsync(json);
+    }
+
+    private async Task ImportPickedJsonAsync(string json)
+    {
         var modeDialog = new ImportJsonDialog { XamlRoot = Content.XamlRoot };
         if (await ShellDialogs.ShowAsync(modeDialog) != ContentDialogResult.Primary)
         {
             return;
         }
 
-        if (modeDialog.Mode == "replace")
+        var mode = modeDialog.Mode;
+        if (mode == "replace")
         {
             var confirm = DialogChrome.Confirm(
                 "Replace all data?",
@@ -2574,12 +2996,10 @@ public sealed partial class MainWindow : Window
         }
 
         if (!CanLeaveDirtyInspector()) return;
-        var summary = await Task.Run(() => StoreClient.ImportJson(_storePath, json, modeDialog.Mode));
+        var summary = await Task.Run(() => StoreClient.ImportJson(_storePath, json, mode));
         await ReloadProjectsAsync();
-        if (RootFrame.Content is MainPage home)
-        {
-            await home.RefreshAfterImportAsync(summary);
-        }
+        ShowHome();
+        ShowShellNotice("Import complete", $"Imported {summary.Projects} project(s), {summary.Tasks} work item(s).");
     }
 
     public async Task ExportActiveProjectAsync()
@@ -2756,7 +3176,6 @@ public sealed partial class MainWindow : Window
         var request = ProjectUpdateRequest(_activeProject, name: name);
         var projects = await Task.Run(() => StoreClient.UpdateProject(_storePath, request));
         _activeProject = projects.FirstOrDefault(project => project.Id == request.ProjectId) ?? _activeProject;
-        ActiveProjectName.Text = _activeProject.Name;
         Title = $"{_activeProject.Name} — OpenBoard";
         await ReloadProjectsAsync();
         RebuildSidebarNav();
@@ -2880,7 +3299,9 @@ public sealed partial class MainWindow : Window
 
     private void OnMenuTaskOpenClick(object sender, RoutedEventArgs e) => _ = ShowTaskEditorAsync();
 
-    private void OnMenuTaskRenameClick(object sender, RoutedEventArgs e)
+    private void OnMenuTaskRenameClick(object sender, RoutedEventArgs e) => FocusSelectedTaskTitle();
+
+    internal void FocusSelectedTaskTitle()
     {
         if (TaskPanelFrame.Content is TaskPanelPage panel)
         {
@@ -2978,7 +3399,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task DeleteSelectedTaskAsync()
+    internal async Task DeleteSelectedTaskAsync()
     {
         if (!CanLeaveDirtyInspector()) return;
         if (Session.Project is not { } project || Session.SelectedTask is not { } task)

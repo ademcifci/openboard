@@ -40,6 +40,26 @@ StoreClient.ImportJson(restoredStore, File.ReadAllText(firstBackups[^1]), "repla
 var restoredProject = StoreClient.LoadProjects(restoredStore).Single();
 var restoredTask = StoreClient.LoadBoard(restoredStore, restoredProject.Id).Tasks.Single();
 if (restoredTask.Notes != "External update") throw new Exception("Backup import did not restore the latest task.");
+var sample = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "sample-data.json"));
+var merged = StoreClient.ImportJson(secondStore, sample, "merge");
+if (merged.Projects != 5 || merged.Tasks != 56 || StoreClient.LoadProjects(secondStore).Count() != 5)
+    throw new Exception("Sample merge did not retain the existing project and import all sample projects.");
+var replaced = StoreClient.ImportJson(secondStore, sample, "replace");
+if (replaced.Projects != 5 || replaced.Tasks != 56 || StoreClient.LoadProjects(secondStore).Count() != 4)
+    throw new Exception("Sample replace did not replace the existing projects.");
+// An unreadable data file must fail to load (the app shows its "Can't open your data" dialog) and stay untouched.
+var damaged = Path.Combine(testDirectory, "damaged.sqlite");
+var garbage = System.Text.Encoding.ASCII.GetBytes("this is not a sqlite database, just text that must survive");
+File.WriteAllBytes(damaged, garbage);
+try
+{
+    StoreClient.LoadProjects(damaged);
+    throw new Exception("A damaged data file loaded without an error.");
+}
+catch (Exception error) when (error.Message != "A damaged data file loaded without an error.") { }
+if (!File.ReadAllBytes(damaged).SequenceEqual(garbage))
+    throw new Exception("Loading a damaged data file changed it.");
+
 Console.WriteLine($"Backup retention checks passed. Test files: {testDirectory}");
 
 static SaveTaskRequest WithExpected(TaskSummary task) => new()

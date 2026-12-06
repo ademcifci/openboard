@@ -15,6 +15,9 @@ public sealed class LiveMarkdownNotesControl : UserControl
     private readonly ScrollViewer _toolbar;
     private readonly Grid _toolbarHost;
     private bool _suppressEvents;
+    private bool _autoPreview;
+    private bool _toolbarOnFocus;
+    private bool _focusWithin;
 
     public LiveMarkdownNotesControl()
     {
@@ -111,11 +114,63 @@ public sealed class LiveMarkdownNotesControl : UserControl
         _editor.KeyboardAccelerators.Add(bold);
         _editor.KeyboardAccelerators.Add(italic);
         _previewChrome.Tapped += OnPreviewTapped;
+        GotFocus += (_, _) => SetFocusWithin(true);
+        LostFocus += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (XamlRoot is null || !IsInside(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject))
+            {
+                SetFocusWithin(false);
+            }
+        });
+        _previewChrome.KeyDown += (_, e) => e.Handled = HandlePreviewKey(e.Key);
+        _previewChrome.GotFocus += (_, e) =>
+        {
+            if (_autoPreview && PreviewOnly && ReferenceEquals(e.OriginalSource, _previewChrome))
+            {
+                BeginEdit();
+            }
+        };
+        _editor.LostFocus += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            // Toolbar buttons take focus from the editor; stay in edit mode while focus is inside this control.
+            if (_autoPreview && !PreviewOnly && XamlRoot is not null
+                && !IsInside(FocusManager.GetFocusedElement(XamlRoot) as DependencyObject))
+            {
+                PreviewOnly = true;
+            }
+        });
         RefreshPreview();
     }
 
     public event EventHandler? TextChanged;
     public event EventHandler? PreviewModeChanged;
+    public event EventHandler? FocusWithinChanged;
+
+    public bool HasFocusWithin => _focusWithin;
+
+    public bool ToolbarVisible => _toolbarHost.Visibility == Visibility.Visible;
+
+    /// <summary>Show the formatting toolbar only while focus is in the notes (editor or toolbar).</summary>
+    public bool ToolbarOnFocus
+    {
+        get => _toolbarOnFocus;
+        set
+        {
+            _toolbarOnFocus = value;
+            UpdateToolbar();
+        }
+    }
+
+    private void UpdateToolbar() =>
+        _toolbarHost.Visibility = PreviewOnly || (_toolbarOnFocus && !_focusWithin) ? Visibility.Collapsed : Visibility.Visible;
+
+    private void SetFocusWithin(bool value)
+    {
+        if (_focusWithin == value) return;
+        _focusWithin = value;
+        UpdateToolbar();
+        FocusWithinChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public string Text
     {
@@ -130,7 +185,73 @@ public sealed class LiveMarkdownNotesControl : UserControl
             _suppressEvents = true;
             _editor.Text = value;
             _suppressEvents = false;
+            if (_autoPreview && _editor.FocusState == FocusState.Unfocused)
+            {
+                PreviewOnly = true;
+            }
+
             RefreshPreview();
+        }
+    }
+
+    /// <summary>Show formatted notes until the field is clicked, focused, or activated with Enter/Space.</summary>
+    public bool AutoPreview
+    {
+        get => _autoPreview;
+        set
+        {
+            _autoPreview = value;
+            _previewChrome.IsTabStop = value;
+            _previewChrome.UseSystemFocusVisuals = value;
+            AutomationProperties.SetName(_previewChrome, "Notes. Press Enter to edit.");
+            if (value && _editor.FocusState == FocusState.Unfocused)
+            {
+                PreviewOnly = true;
+            }
+        }
+    }
+
+    private bool IsInside(DependencyObject? element)
+    {
+        for (; element is not null; element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
+        {
+            if (ReferenceEquals(element, this))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal TextBox EditorBox => _editor;
+
+    internal Border PreviewBox => _previewChrome;
+
+    /// <summary>Enter or Space on the focused preview starts editing. Returns true when handled.</summary>
+    internal bool HandlePreviewKey(VirtualKey key)
+    {
+        if (!_autoPreview || !PreviewOnly || key is not (VirtualKey.Enter or VirtualKey.Space))
+        {
+            return false;
+        }
+
+        BeginEdit();
+        return true;
+    }
+
+    private void BeginEdit()
+    {
+        PreviewOnly = false;
+        FocusEditor();
+    }
+
+    public double EditorMinHeight
+    {
+        set
+        {
+            _editor.MinHeight = value;
+            _editor.MaxHeight = Math.Max(240, value);
         }
     }
 
@@ -141,10 +262,10 @@ public sealed class LiveMarkdownNotesControl : UserControl
         {
             var changed = PreviewOnly != value;
             _editor.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-            _toolbarHost.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-            _previewChrome.Visibility = value || !string.IsNullOrWhiteSpace(_editor.Text)
+            UpdateToolbar();
+            _previewChrome.Visibility = value || (!_autoPreview && !string.IsNullOrWhiteSpace(_editor.Text))
                 ? Visibility.Visible : Visibility.Collapsed;
-            _previewChrome.MinHeight = value ? 120 : 56;
+            _previewChrome.MinHeight = value && !string.IsNullOrWhiteSpace(_editor.Text) ? 120 : 56;
             if (changed) PreviewModeChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -216,15 +337,43 @@ public sealed class LiveMarkdownNotesControl : UserControl
             return;
         }
 
-        PreviewOnly = false;
-        FocusEditor();
+        BeginEdit();
         e.Handled = true;
+    }
+
+    // The editor is hidden while the preview shows, and a hidden TextBox may hold back its TextChanged,
+    // so redraw and tell the host (which autosaves) here instead of waiting for that event.
+    private void ToggleChecklistLine(int line)
+    {
+        if (ChecklistText.Toggle(_editor.Text, line) is not { } updated)
+        {
+            return;
+        }
+
+        _suppressEvents = true;
+        _editor.Text = updated;
+        _suppressEvents = false;
+        RefreshPreview();
+        TextChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void RefreshPreview()
     {
-        MarkdownPreview.Populate(_previewHost, _editor.Text);
-        _previewChrome.Visibility = PreviewOnly || !string.IsNullOrWhiteSpace(_editor.Text)
+        if (_autoPreview && string.IsNullOrWhiteSpace(_editor.Text))
+        {
+            _previewHost.Children.Clear();
+            _previewHost.Children.Add(new TextBlock
+            {
+                Text = "Add notes…",
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["OpenBoardMutedBrush"],
+            });
+        }
+        else
+        {
+            MarkdownPreview.Populate(_previewHost, _editor.Text, ToggleChecklistLine);
+        }
+
+        _previewChrome.Visibility = PreviewOnly || (!_autoPreview && !string.IsNullOrWhiteSpace(_editor.Text))
             ? Visibility.Visible : Visibility.Collapsed;
     }
 }

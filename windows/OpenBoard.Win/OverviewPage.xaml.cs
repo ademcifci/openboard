@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using OpenBoard.Core;
+using OpenBoard_Win.Design;
 
 namespace OpenBoard_Win;
 
@@ -11,6 +12,7 @@ public sealed partial class OverviewPage : Page
     public OverviewPage()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += PageLayout.FitContent;
         Loaded += OnLoaded;
         SizeChanged += (_, _) => UpdateStatsLayout();
     }
@@ -29,8 +31,7 @@ public sealed partial class OverviewPage : Page
         }
 
         TitleText.Text = _args.Project.Name;
-        SubtitleText.Text = $"{_args.Project.Key} · space overview";
-        KeyText.Text = _args.Project.Key;
+        SubtitleText.Text = $"{_args.Project.Key} · project overview";
         if (!string.IsNullOrWhiteSpace(_args.Project.Notes))
         {
             NotesText.Text = _args.Project.Notes;
@@ -39,8 +40,11 @@ public sealed partial class OverviewPage : Page
 
         try
         {
-            var board = await Task.Run(() =>
-                StoreClient.LoadBoard(_args.StorePath, _args.Project.Id));
+            var args = _args;
+            var (board, context) = await Task.Run(() =>
+                (StoreClient.LoadBoard(args.StorePath, args.Project.Id),
+                 StoreClient.LoadProjectContext(args.StorePath, args.Project.Id)));
+            if (_args != args) return;
             var laneStatus = board.Lanes.ToDictionary(lane => lane.Id, lane => lane.Status);
             bool IsDone(TaskSummary task) =>
                 laneStatus.TryGetValue(task.LaneId, out var status)
@@ -62,6 +66,18 @@ public sealed partial class OverviewPage : Page
             DoneCountText.Text = done.ToString();
             DoneProgress.Value = percent;
             ProgressCaption.Text = $"{percent}% complete · {board.Tasks.Count} total";
+
+            var horizon = DateOnly.FromDateTime(DateTime.Today).AddDays(7);
+            ShowTasks(DueSoonItems, open.Where(task => DateOnly.TryParse(task.DueDate, out var date) && date <= horizon)
+                .OrderBy(task => task.DueDate).Take(8), "Nothing due in the next 7 days.", showDueDate: true);
+            ShowTasks(RecentlyDoneItems, board.Tasks.Where(IsDone)
+                .OrderByDescending(task => task.CompletedAt ?? 0).Take(8), "Nothing finished yet.");
+            ShowGroups(LabelItems, context.Labels.OrderBy(label => label.Name)
+                .Select(label => (label.Name, label.Id, board.Tasks.Where(task => task.LabelIds.Contains(label.Id)).ToList())),
+                IsDone, "No labels yet.", label: true);
+            ShowGroups(ModuleItems, context.Modules.OrderBy(module => module.Name)
+                .Select(module => (module.Name, module.Id, board.Tasks.Where(task => task.ModuleId == module.Id).ToList())),
+                IsDone, "No modules yet.", label: false);
         }
         catch
         {
@@ -70,6 +86,10 @@ public sealed partial class OverviewPage : Page
             OverdueCountText.Text = "—";
             DoneCountText.Text = "—";
             ProgressCaption.Text = "Could not load board.";
+            ShowEmpty(DueSoonItems, "Could not load overview.");
+            RecentlyDoneItems.Children.Clear();
+            LabelItems.Children.Clear();
+            ModuleItems.Children.Clear();
         }
 
         UpdateStatsLayout();
@@ -78,6 +98,16 @@ public sealed partial class OverviewPage : Page
     private void UpdateStatsLayout()
     {
         var narrow = ActualWidth < 720;
+        SummaryGrid.RowDefinitions.Clear();
+        for (var i = 0; i < (narrow ? 4 : 2); i++)
+            SummaryGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (var i = 0; i < SummaryGrid.Children.Count; i++)
+        {
+            if (SummaryGrid.Children[i] is not FrameworkElement child) continue;
+            Grid.SetColumn(child, narrow ? 0 : i % 2);
+            Grid.SetRow(child, narrow ? i : i / 2);
+            Grid.SetColumnSpan(child, narrow ? 2 : 1);
+        }
         StatsGrid.ColumnDefinitions.Clear();
         StatsGrid.RowDefinitions.Clear();
         if (narrow)
@@ -117,24 +147,78 @@ public sealed partial class OverviewPage : Page
         }
     }
 
-    private void OnOpenBoardClick(object sender, RoutedEventArgs e)
+    private static void ShowEmpty(StackPanel host, string text)
     {
-        if (_args is null || App.MainWindowInstance is not MainWindow shell)
+        host.Children.Clear();
+        host.Children.Add(new TextBlock
         {
-            return;
-        }
-
-        shell.OpenProject(_args.Project, tab: ProjectPageTab.Board);
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["OpenBoardStatLabelStyle"],
+        });
     }
 
-    private void OnOpenModulesClick(object sender, RoutedEventArgs e)
+    private void ShowTasks(StackPanel host, IEnumerable<TaskSummary> tasks, string empty, bool showDueDate = false)
     {
-        if (_args is null || App.MainWindowInstance is not MainWindow shell)
+        host.Children.Clear();
+        foreach (var task in tasks)
+        {
+            var due = showDueDate ? $"  ·  {task.DueDate}" : string.Empty;
+            var button = SummaryButton($"{task.Label(_args!.Project.Key)}  {task.Title}{due}");
+            button.Click += (_, _) => (App.MainWindowInstance as MainWindow)?.OpenProject(_args.Project, task.Id);
+            host.Children.Add(button);
+        }
+        if (host.Children.Count == 0) ShowEmpty(host, empty);
+    }
+
+    private void ShowGroups(StackPanel host, IEnumerable<(string Name, string Id, List<TaskSummary> Tasks)> groups,
+        Func<TaskSummary, bool> isDone, string empty, bool label)
+    {
+        host.Children.Clear();
+        foreach (var (name, id, tasks) in groups)
+        {
+            var done = tasks.Count(isDone);
+            var button = SummaryButton($"{name}  ·  {done}/{tasks.Count} done");
+            button.Click += (_, _) =>
+            {
+                if (App.MainWindowInstance is not MainWindow shell) return;
+                if (label)
+                {
+                    shell.Session.SetBoardScope(null, null);
+                    shell.FocusBoardWithLabel(id);
+                }
+                else shell.FocusBoardWithModule(id);
+            };
+            host.Children.Add(button);
+        }
+        if (host.Children.Count == 0) ShowEmpty(host, empty);
+    }
+
+    private static Button SummaryButton(string text) => new()
+    {
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 14 },
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Left,
+        Style = (Style)Application.Current.Resources["ObSubtleButtonStyle"],
+        Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["OpenBoardPageTextBrush"],
+        FontSize = 14,
+    };
+
+    private void OnStatLabelLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not StackPanel { Tag: string status } row || row.Children.Count > 1)
         {
             return;
         }
 
-        shell.OpenProject(_args.Project, tab: ProjectPageTab.Modules);
+        row.Children.Insert(0, status == "overdue"
+            ? new FontIcon
+            {
+                Glyph = "",
+                FontSize = 13,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["OpenBoardErrorBrush"],
+            }
+            : TaskChrome.StatusIcon(status, 14));
     }
 
     private static bool IsOverdue(string due) =>

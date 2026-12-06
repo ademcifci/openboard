@@ -11,7 +11,7 @@ namespace OpenBoard_Win;
 
 public sealed partial class TaskPanelPage : Page
 {
-    private readonly LiveMarkdownNotesControl NotesEditor = new();
+    private readonly LiveMarkdownNotesControl NotesEditor = new() { AutoPreview = true };
 
     private MainWindow? Shell => App.MainWindowInstance as MainWindow;
     private Microsoft.UI.Xaml.DispatcherTimer? _autosaveTimer;
@@ -25,6 +25,17 @@ public sealed partial class TaskPanelPage : Page
     public TaskPanelPage()
     {
         InitializeComponent();
+        var presets = new MenuFlyout();
+        foreach (var (label, days) in DuePresets.All)
+        {
+            var item = new MenuFlyoutItem { Text = label };
+            // Setting the text raises TextChanged, which saves like typing a date does.
+            item.Click += (_, _) => DueDateBox.Text =
+                DuePresets.Resolve(days, DateOnly.FromDateTime(DateTime.Today)) ?? string.Empty;
+            presets.Items.Add(item);
+        }
+
+        DuePresetsButton.Flyout = presets;
         Loaded += (_, _) =>
         {
             ToolTipService.SetToolTip(PinButton, "Pin to sidebar");
@@ -45,8 +56,6 @@ public sealed partial class TaskPanelPage : Page
             StyleTab(TabDetails, true);
             StyleTab(TabHistory, false);
             ReloadFromSession();
-            DetailsScroll.SizeChanged += (_, _) => UpdatePropertyColumns();
-            SizeChanged += (_, _) => UpdatePropertyColumns();
             if (Shell is not null)
             {
                 Shell.Session.Changed += OnSessionChanged;
@@ -70,33 +79,6 @@ public sealed partial class TaskPanelPage : Page
     {
         InspectorTitleBox.Focus(FocusState.Programmatic);
         InspectorTitleBox.SelectAll();
-    }
-
-    private void UpdatePropertyColumns()
-    {
-        var width = DetailsScroll.ViewportWidth > 0 ? DetailsScroll.ViewportWidth : ActualWidth;
-        var stack = width < 300;
-        PriorityTypeGrid.ColumnDefinitions.Clear();
-        PriorityTypeGrid.RowDefinitions.Clear();
-        PriorityTypeGrid.ColumnSpacing = stack ? 0 : 8;
-        if (stack)
-        {
-            PriorityTypeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            PriorityTypeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetColumn(PriorityBox, 0);
-            Grid.SetRow(PriorityBox, 0);
-            Grid.SetColumn(TypeBox, 0);
-            Grid.SetRow(TypeBox, 1);
-            TypeBox.Margin = new Thickness(0);
-            return;
-        }
-
-        PriorityTypeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        PriorityTypeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetRow(PriorityBox, 0);
-        Grid.SetRow(TypeBox, 0);
-        Grid.SetColumn(PriorityBox, 0);
-        Grid.SetColumn(TypeBox, 1);
     }
 
     private void OnSessionChanged()
@@ -279,6 +261,11 @@ public sealed partial class TaskPanelPage : Page
     private void OnNotesModeClick(object sender, RoutedEventArgs e)
     {
         NotesEditor.PreviewOnly = NotesPreviewOnlyToggle.IsChecked == true;
+        if (!NotesEditor.PreviewOnly)
+        {
+            NotesEditor.FocusEditor();
+        }
+
         NotesPreviewOnlyToggle.Content = NotesEditor.PreviewOnly ? "Edit" : "Preview";
     }
 
@@ -387,6 +374,13 @@ public sealed partial class TaskPanelPage : Page
             return false;
         }
         finally { _saveGate.Release(); }
+    }
+
+    private void OnCopyIdClick(object sender, RoutedEventArgs e)
+    {
+        var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        data.SetText(InspectorIdText.Text);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
     }
 
     private async void OnPinClick(object sender, RoutedEventArgs e)
@@ -669,47 +663,95 @@ public sealed partial class TaskPanelPage : Page
             Foreground = (Brush)Application.Current.Resources["OpenBoardPageTextBrush"],
         };
 
+    private readonly List<string> _selectedLabels = [];
+    private IReadOnlyList<LabelSummary> _allLabels = [];
+    private WrapFlowPanel? _chipHost;
+
+    /// <summary>Assigned labels as chips plus a "+" button whose flyout checks labels on or off.</summary>
     private void RebuildLabelChoices(IReadOnlyList<LabelSummary> labels, IReadOnlyList<string> selected)
     {
-        LabelsPanel.Children.Clear();
-        if (labels.Count == 0)
+        _allLabels = labels.OrderBy(label => label.Name).ToList();
+        _selectedLabels.Clear();
+        _selectedLabels.AddRange(selected);
+        var checklist = new StackPanel { Spacing = 4, MinWidth = 180 };
+        if (_allLabels.Count == 0)
         {
-            LabelsPanel.Children.Add(new TextBlock
+            checklist.Children.Add(new TextBlock { Text = "No labels in this project.", FontSize = 14 });
+        }
+
+        foreach (var label in _allLabels)
+        {
+            var box = new CheckBox { Content = label.Name, IsChecked = selected.Contains(label.Id) };
+            void Toggle()
             {
-                Text = "No labels in this project.",
+                if (box.IsChecked == true)
+                {
+                    if (!_selectedLabels.Contains(label.Id)) _selectedLabels.Add(label.Id);
+                }
+                else
+                {
+                    _selectedLabels.Remove(label.Id);
+                }
+
+                RefreshLabelChips();
+                MarkDirty();
+            }
+
+            box.Checked += (_, _) => Toggle();
+            box.Unchecked += (_, _) => Toggle();
+            checklist.Children.Add(box);
+        }
+
+        var add = new Button
+        {
+            // The style's MinHeight is 36, which beats Height = 28 and made this button 28 wide and 36 tall.
+            Width = 28,
+            Height = 28,
+            MinWidth = 28,
+            MinHeight = 28,
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new FontIcon { Glyph = "", FontSize = 12 },
+            Style = (Style)Application.Current.Resources["BoardToolbarButtonStyle"],
+            Flyout = new Flyout { Content = new ScrollViewer { MaxHeight = 280, Content = checklist } },
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add, "Add or remove labels");
+        ToolTipService.SetToolTip(add, "Add or remove labels");
+        _chipHost = new WrapFlowPanel { Gap = 6 };
+        _chipHost.Children.Add(add);
+        LabelsPanel.Children.Clear();
+        LabelsPanel.Children.Add(_chipHost);
+        RefreshLabelChips();
+    }
+
+    private void RefreshLabelChips()
+    {
+        if (_chipHost is null) return;
+        while (_chipHost.Children.Count > 1) _chipHost.Children.RemoveAt(0);
+        var names = _selectedLabels
+            .Select(id => _allLabels.FirstOrDefault(label => label.Id == id)?.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Cast<string>()
+            .ToList();
+        if (names.Count == 0)
+        {
+            _chipHost.Children.Insert(0, new TextBlock
+            {
+                Text = "None",
+                VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)Application.Current.Resources["OpenBoardMutedBrush"],
-                FontSize = 12,
             });
             return;
         }
 
-        foreach (var label in labels.OrderBy(label => label.Name))
+        for (var i = 0; i < names.Count; i++)
         {
-            var box = new CheckBox
-            {
-                Content = label.Name,
-                Tag = label.Id,
-                IsChecked = selected.Contains(label.Id),
-            };
-            box.Checked += (_, _) => MarkDirty();
-            box.Unchecked += (_, _) => MarkDirty();
-            LabelsPanel.Children.Add(box);
+            _chipHost.Children.Insert(i, TaskChrome.CreateLabelChip(names[i]));
         }
     }
 
-    private List<string> SelectedLabelIds()
-    {
-        var ids = new List<string>();
-        foreach (var child in LabelsPanel.Children)
-        {
-            if (child is CheckBox { IsChecked: true, Tag: string id })
-            {
-                ids.Add(id);
-            }
-        }
-
-        return ids;
-    }
+    private List<string> SelectedLabelIds() => [.. _selectedLabels];
 
     internal void SyncChromeFromShell(ElementTheme windowTheme)
     {

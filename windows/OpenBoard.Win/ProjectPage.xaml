@@ -11,12 +11,12 @@
         </Grid.RowDefinitions>
 
         <Border
-            Padding="20,14"
+            Padding="20,6"
             Background="{StaticResource OpenBoardComposerBrush}"
             BorderBrush="{StaticResource OpenBoardDividerBrush}"
             BorderThickness="0,0,0,1">
-            <Grid x:Name="ProjectHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" SizeChanged="OnHeaderSizeChanged">
-                <Grid x:Name="ProjectBreadcrumb" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+            <Grid x:Name="ProjectHeader" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="16" MinHeight="40" SizeChanged="OnHeaderSizeChanged">
+                <Grid x:Name="ProjectBreadcrumb" ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" HorizontalAlignment="Left" VerticalAlignment="Center">
                     <TextBlock
                         x:Name="ProjectIconText"
                         FontSize="16"
@@ -25,9 +25,11 @@
                     <TextBlock
                         x:Name="ProjectNameText"
                         Grid.Column="1"
-                        FontSize="18"
+                        FontSize="16"
                         FontWeight="SemiBold"
+                        MaxWidth="360"
                         TextTrimming="CharacterEllipsis"
+                        VerticalAlignment="Center"
                         Foreground="{StaticResource OpenBoardPageTextBrush}" />
                     <TextBlock
                         Grid.Column="2"

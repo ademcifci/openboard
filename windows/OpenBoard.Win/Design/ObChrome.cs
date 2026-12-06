@@ -92,7 +92,7 @@ public static class ObChrome
         SetBrush(
             "OpenBoardInspectorBrush",
             dark ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(38, 255, 255, 255));
-        SetBrush("OpenBoardCardSurfaceBrush", ObTheme.ShellBase(theme));
+        SetBrush("OpenBoardCardSurfaceBrush", ObTheme.CardFill(theme));
         SetBrush("OpenBoardCardBorderBrush", ObTheme.CardStroke(theme));
         SetBrush("OpenBoardControlHoverBrush", ObTheme.ControlHover(theme));
         SetBrush("OpenBoardControlPressedBrush", ObTheme.ControlPressed(theme));

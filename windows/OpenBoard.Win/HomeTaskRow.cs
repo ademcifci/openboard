@@ -6,7 +6,8 @@ public sealed class HomeTaskRow(
   string taskId,
   string label,
   string title,
-  string section)
+  string section,
+  string due = "")
 {
   public string ProjectId { get; } = projectId;
   public string ProjectKey { get; } = projectKey;
@@ -14,4 +15,5 @@ public sealed class HomeTaskRow(
   public string Label { get; } = label;
   public string Title { get; } = title;
   public string Section { get; } = section;
+  public string Due { get; } = due;
 }

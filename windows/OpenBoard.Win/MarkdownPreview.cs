@@ -10,7 +10,8 @@ namespace OpenBoard_Win;
 
 internal static class MarkdownPreview
 {
-    public static void Populate(StackPanel host, string? markdown)
+    /// <param name="onToggleLine">Called with the source line number when a check box is clicked; without it the boxes are read-only.</param>
+    public static void Populate(StackPanel host, string? markdown, Action<int>? onToggleLine = null)
     {
         host.Children.Clear();
         markdown ??= string.Empty;
@@ -27,9 +28,10 @@ internal static class MarkdownPreview
         var inCode = false;
         string? fenceLang = null;
         var codeLines = new List<string>();
-        foreach (var rawLine in markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        var sourceLines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        for (var lineIndex = 0; lineIndex < sourceLines.Length; lineIndex++)
         {
-            var line = rawLine;
+            var line = sourceLines[lineIndex];
             if (line.StartsWith("```", StringComparison.Ordinal))
             {
                 if (inCode)
@@ -54,7 +56,7 @@ internal static class MarkdownPreview
                 continue;
             }
 
-            AddProseLine(host, line);
+            AddProseLine(host, line, lineIndex, onToggleLine);
         }
 
         if (inCode && codeLines.Count > 0)
@@ -63,7 +65,7 @@ internal static class MarkdownPreview
         }
     }
 
-    private static void AddProseLine(StackPanel host, string line)
+    private static void AddProseLine(StackPanel host, string line, int lineIndex, Action<int>? onToggleLine)
     {
         var heading = Regex.Match(line, @"^(#{1,6})\s+(.+)$");
         if (heading.Success)
@@ -92,16 +94,44 @@ internal static class MarkdownPreview
             var marker = list.Groups[2].Value;
             var content = list.Groups[3].Value;
             var checkbox = Regex.Match(content, @"^\[([ xX])\](?:\s+|$)(.*)$");
-            var prefix = checkbox.Success ? (checkbox.Groups[1].Value == " " ? "☐ " : "☑ ")
-                : char.IsDigit(marker[0]) ? marker + " " : "• ";
+            var prefix = char.IsDigit(marker[0]) ? marker + " " : "• ";
             var block = new TextBlock
             {
-                Margin = new Thickness(indent, 2, 0, 2),
+                Margin = new Thickness(checkbox.Success ? 0 : indent, 2, 0, 2),
                 TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
                 Foreground = BrushOrDefault("OpenBoardPageTextBrush"),
             };
-            AppendInline(block, prefix + (checkbox.Success ? checkbox.Groups[2].Value : content));
-            host.Children.Add(block);
+            if (!checkbox.Success)
+            {
+                AppendInline(block, prefix + content);
+                host.Children.Add(block);
+                return;
+            }
+
+            // A real check box (focusable, read by screen readers); clicking it rewrites that line of the note.
+            AppendInline(block, checkbox.Groups[2].Value);
+            var box = new CheckBox
+            {
+                IsChecked = checkbox.Groups[1].Value != " ",
+                MinWidth = 0,
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsEnabled = onToggleLine is not null,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, checkbox.Groups[2].Value);
+            // Checked/Unchecked, not Click: toggling through assistive technology changes the box without a click.
+            box.Checked += (_, _) => onToggleLine?.Invoke(lineIndex);
+            box.Unchecked += (_, _) => onToggleLine?.Invoke(lineIndex);
+            // The preview opens the editor on a tap; a tap on the box must only toggle it.
+            box.Tapped += (_, e) => e.Handled = true;
+            host.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Margin = new Thickness(indent, 0, 0, 0),
+                Children = { box, block },
+            });
             return;
         }
 

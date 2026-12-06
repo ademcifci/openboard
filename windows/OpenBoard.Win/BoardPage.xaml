@@ -30,7 +30,7 @@
                 SizeChanged="OnBoardScrollSizeChanged"
                 VerticalScrollBarVisibility="Auto"
                 ZoomMode="Disabled">
-                <Grid MinHeight="320">
+                <Grid x:Name="BoardContent" MinHeight="320">
                     <StackPanel x:Name="LanesHost" Orientation="Horizontal" Spacing="12" />
                     <StackPanel x:Name="ListHost" Spacing="6" Visibility="Collapsed" />
                 </Grid>
@@ -69,11 +69,25 @@
                 Background="{x:Null}"
                 IsHitTestVisible="False" />
         </Grid>
-        <TextBlock
-            x:Name="BoardStatusText"
-            Margin="0,0,0,4"
+        <!-- Floats over the bottom-left of the board (row 1), so it never overlaps the filter banner or moves the lanes. -->
+        <Border
+            x:Name="BoardStatusPill"
+            Grid.Row="1"
+            Margin="8,0,0,8"
+            Padding="10,5"
+            HorizontalAlignment="Left"
             VerticalAlignment="Bottom"
-            FontSize="12"
-            Foreground="{StaticResource OpenBoardMutedBrush}" />
+            Background="{StaticResource OpenBoardComposerBrush}"
+            BorderBrush="{StaticResource OpenBoardDividerBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="BoardStatusText"
+                FontSize="12"
+                Foreground="{StaticResource OpenBoardMutedBrush}"
+                TextWrapping="WrapWholeWords" />
+        </Border>
     </Grid>
 </Page>

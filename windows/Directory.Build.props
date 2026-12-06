@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- A warning today is a bug later; the tree builds with none, so keep it that way. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

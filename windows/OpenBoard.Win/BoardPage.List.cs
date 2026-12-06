@@ -25,6 +25,7 @@ public sealed partial class BoardPage
                 new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
                 new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = GridLength.Auto },
             },
         };
 
@@ -45,6 +46,7 @@ public sealed partial class BoardPage
 
         textCol.Children.Add(new TextBlock
         {
+            Tag = CardTitleTag,
             Text = task.Title,
             FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
@@ -89,6 +91,11 @@ public sealed partial class BoardPage
         Grid.SetColumn(meta, 2);
         grid.Children.Add(meta);
 
+        var menuButton = CreateTaskMenuButton(task);
+        menuButton.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(menuButton, 3);
+        grid.Children.Add(menuButton);
+
         var pad = AppPreferences.CompactCardDensity ? 10 : 12;
         var border = new Border
         {
@@ -98,7 +105,6 @@ public sealed partial class BoardPage
             Child = grid,
         };
         WireTaskCardInteractions(border, task);
-        AttachTaskContextMenu(border, task);
         StyleTaskCard(border, task.Id == _highlightedTaskId);
         ToolTipService.SetToolTip(border, $"{task.Label(_args!.Project.Key)} — {task.Title}");
         return border;

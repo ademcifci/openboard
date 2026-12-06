@@ -21,7 +21,8 @@ internal static class AppPreferences
 
     private static string PreferencesPath =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetEnvironmentVariable("OPENBOARD_PREFERENCES_DIR")
+                ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "OpenBoard",
             "preferences.json");
 

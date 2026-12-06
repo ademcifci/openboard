@@ -10,7 +10,7 @@ public sealed class ProjectPickerDialog : ContentDialog
 
     public ProjectPickerDialog(IReadOnlyList<ProjectSummary> projects)
     {
-        Title = "All spaces";
+        Title = "All projects";
         PrimaryButtonText = "Open";
         CloseButtonText = "Cancel";
         DefaultButton = ContentDialogButton.Primary;

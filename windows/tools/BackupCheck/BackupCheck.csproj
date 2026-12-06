@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../OpenBoard.Win/Backups.cs" Link="Backups.cs" />
     <ProjectReference Include="../../OpenBoard.Core/OpenBoard.Core.csproj" />
+    <None Include="../../../samples/sample-data.json" Link="sample-data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

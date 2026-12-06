@@ -15,6 +15,7 @@ public sealed partial class LabelsPage : Page
     public LabelsPage()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += PageLayout.FitContent;
         Loaded += OnLoaded;
     }
 
@@ -42,6 +43,24 @@ public sealed partial class LabelsPage : Page
         }
     }
 
+    private string _newLabelColor = "pink";
+
+    private static FontIcon Swatch(string color, double size) => new()
+    {
+        Glyph = "●",
+        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe UI"),
+        FontSize = size,
+        Foreground = ObTheme.Brush(ProjectTheme.TokenColor(color)),
+    };
+
+    private void SelectColor(string color)
+    {
+        _newLabelColor = color;
+        NewLabelColorButton.Content = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 16, Height = 16, Fill = ObTheme.Brush(ProjectTheme.TokenColor(color)) };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NewLabelColorButton, $"Label colour: {color}");
+        ToolTipService.SetToolTip(NewLabelColorButton, $"Label colour: {color}");
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_args is null)
@@ -49,14 +68,18 @@ public sealed partial class LabelsPage : Page
             return;
         }
 
-        if (NewLabelColorBox.Items.Count == 0)
+        if (NewLabelColorButton.Flyout is null)
         {
+            var menu = new MenuFlyout();
             foreach (var color in LabelColors)
             {
-                NewLabelColorBox.Items.Add(new ComboBoxItem { Content = color, Tag = color });
+                var item = new MenuFlyoutItem { Text = color, Icon = Swatch(color, 14) };
+                item.Click += (_, _) => SelectColor(color);
+                menu.Items.Add(item);
             }
 
-            NewLabelColorBox.SelectedIndex = 1;
+            NewLabelColorButton.Flyout = menu;
+            SelectColor("pink");
         }
 
         _pageLoaded = true;
@@ -86,7 +109,7 @@ public sealed partial class LabelsPage : Page
             return;
         }
 
-        var color = (NewLabelColorBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "pink";
+        var color = _newLabelColor;
         try
         {
             var context = await Task.Run(() =>
@@ -103,7 +126,7 @@ public sealed partial class LabelsPage : Page
 
     private async void OnRenameLabelClick(object sender, RoutedEventArgs e)
     {
-        if (_args is null || sender is not Button { Tag: LabelListRow row })
+        if (_args is null || sender is not FrameworkElement { Tag: LabelListRow row })
         {
             return;
         }
@@ -143,7 +166,7 @@ public sealed partial class LabelsPage : Page
 
     private async void OnDeleteLabelClick(object sender, RoutedEventArgs e)
     {
-        if (_args is null || sender is not Button { Tag: string id })
+        if (_args is null || sender is not FrameworkElement { Tag: string id })
         {
             return;
         }
@@ -188,7 +211,7 @@ public sealed partial class LabelsPage : Page
 
     private void OnLabelClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string id }
+        if (sender is FrameworkElement { Tag: string id }
             && App.MainWindowInstance is MainWindow shell)
         {
             shell.FocusBoardWithLabel(id);

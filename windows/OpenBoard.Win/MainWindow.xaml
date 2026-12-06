@@ -12,94 +12,105 @@
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <TitleBar
             x:Name="AppTitleBar"
-            Title="OpenBoard"
             Background="Transparent">
-            <TitleBar.IconSource>
-                <ImageIconSource ImageSource="Assets/AppIcon.ico" />
-            </TitleBar.IconSource>
+            <TitleBar.LeftHeader>
+            <StackPanel Orientation="Horizontal" Spacing="0">
+            <Button
+                x:Name="ShowSidebarButton"
+                Width="36"
+                Height="32"
+                Margin="4,0,0,0"
+                Padding="0"
+                VerticalAlignment="Center"
+                Visibility="Collapsed"
+                AutomationProperties.Name="Show sidebar"
+                ToolTipService.ToolTip="Show sidebar (Ctrl+\)"
+                Click="OnMenuToggleSidebarClick"
+                Style="{StaticResource ObButtonChrome}">
+                <FontIcon Glyph="&#xE700;" FontSize="14" />
+            </Button>
+            <Image
+                Width="16"
+                Height="16"
+                Margin="12,0,0,0"
+                VerticalAlignment="Center"
+                Source="Assets/AppIcon.ico" />
+            <TextBlock
+                Margin="10,0,12,0"
+                VerticalAlignment="Center"
+                FontSize="12"
+                Text="OpenBoard" />
+                <MenuBar
+                    x:Name="ShellMenuBar"
+                                        VerticalAlignment="Center"
+                    Background="Transparent">
+                    <MenuBarItem Title="File" AccessKey="F">
+                        <MenuFlyoutItem Click="OnMenuNewTaskClick" Text="New work item…" AccessKey="N" KeyboardAcceleratorTextOverride="Ctrl+N" />
+                        <MenuFlyoutItem Click="OnMenuNewProjectClick" Text="New project…" AccessKey="P" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuImportClick" Text="Import…" AccessKey="I" KeyboardAcceleratorTextOverride="Ctrl+Shift+I" />
+                        <MenuFlyoutItem Click="OnMenuExportClick" Text="Export…" AccessKey="E" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuSettingsClick" Text="Settings…" AccessKey="S" KeyboardAcceleratorTextOverride="Ctrl+," />
+                    </MenuBarItem>
+                    <MenuBarItem x:Name="ProjectMenuBarItem" Title="Project" AccessKey="P">
+                        <MenuFlyoutItem Click="OnMenuChangeIconClick" Text="Change icon…" />
+                        <MenuFlyoutItem Click="OnMenuRenameProjectClick" Text="Rename…" />
+                        <MenuFlyoutItem Click="OnMenuProjectSettingsClick" Text="Project settings…" />
+                        <MenuFlyoutItem Click="OnMenuEditThemeClick" Text="Edit theme…" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuNewModuleClick" Text="New module…" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuExportProjectClick" Text="Export project…" />
+                        <MenuFlyoutItem Click="OnMenuArchivedTasksClick" Text="Archived work items…" />
+                        <MenuFlyoutItem x:Name="ManageProjectsMenuItem" Click="OnMenuManageProjectsClick" Text="Manage projects…" KeyboardAcceleratorTextOverride="Ctrl+Alt+P" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuArchiveProjectClick" Text="Archive project" />
+                        <MenuFlyoutItem Click="OnMenuDeleteProjectClick" Text="Delete project…" />
+                    </MenuBarItem>
+                    <MenuBarItem x:Name="TaskMenuBarItem" Title="Task" AccessKey="T">
+                        <MenuFlyoutItem Click="OnMenuTaskOpenClick" Text="Open…" KeyboardAcceleratorTextOverride="Ctrl+O" />
+                        <MenuFlyoutItem Click="OnMenuTaskRenameClick" Text="Rename" KeyboardAcceleratorTextOverride="F2" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuTaskNextLaneClick" Text="Move to next lane" KeyboardAcceleratorTextOverride="Ctrl+]" />
+                        <MenuFlyoutItem Click="OnMenuTaskPrevLaneClick" Text="Move to previous lane" KeyboardAcceleratorTextOverride="Ctrl+[" />
+                        <MenuFlyoutItem Click="OnMenuTaskDoneClick" Text="Mark as done" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuTaskArchiveClick" Text="Archive task" />
+                        <MenuFlyoutItem Click="OnMenuTaskDeleteClick" Text="Delete task…" KeyboardAcceleratorTextOverride="Del" />
+                    </MenuBarItem>
+                    <MenuBarItem x:Name="ViewMenuBarItem" Title="View" AccessKey="V">
+                        <MenuFlyoutItem Click="OnMenuSearchClick" Text="Search…" KeyboardAcceleratorTextOverride="Ctrl+K" />
+                        <MenuFlyoutSubItem x:Name="GoToProjectSubItem" Text="Go to project" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuHomeClick" Text="Home" />
+                        <MenuFlyoutItem Click="OnMenuOverviewClick" Text="Overview" />
+                        <MenuFlyoutItem Click="OnMenuBoardClick" Text="Board" />
+                        <MenuFlyoutItem Click="OnMenuModulesClick" Text="Modules" />
+                        <MenuFlyoutItem Click="OnMenuLabelsClick" Text="Labels" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuNextProjectClick" Text="Next project" />
+                        <MenuFlyoutItem Click="OnMenuPrevProjectClick" Text="Previous project" />
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem
+                            x:Name="MenuTogglePageFrameItem"
+                            Click="OnMenuTogglePageFrameClick"
+                            Text="Hide page frame" />
+                        <MenuFlyoutItem x:Name="MenuToggleSidebarItem" Click="OnMenuToggleSidebarClick" Text="Hide sidebar" KeyboardAcceleratorTextOverride="Ctrl+\" />
+                    </MenuBarItem>
+                </MenuBar>
+            </StackPanel>
+            </TitleBar.LeftHeader>
         </TitleBar>
 
-        <MenuBar
-            x:Name="ShellMenuBar"
-            Grid.Row="1"
-            Background="Transparent">
-            <MenuBarItem Title="File" AccessKey="F">
-                <MenuFlyoutItem Click="OnMenuNewTaskClick" Text="New work item…" AccessKey="N" KeyboardAcceleratorTextOverride="Ctrl+N" />
-                <MenuFlyoutItem Click="OnMenuNewProjectClick" Text="New project…" AccessKey="P" KeyboardAcceleratorTextOverride="Ctrl+Shift+N" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuImportClick" Text="Import…" AccessKey="I" KeyboardAcceleratorTextOverride="Ctrl+Shift+I" />
-                <MenuFlyoutItem Click="OnMenuExportClick" Text="Export…" AccessKey="E" KeyboardAcceleratorTextOverride="Ctrl+Shift+E" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuSettingsClick" Text="Settings…" AccessKey="S" />
-            </MenuBarItem>
-            <MenuBarItem x:Name="ProjectMenuBarItem" Title="Project" AccessKey="P">
-                <MenuFlyoutItem Click="OnMenuChangeIconClick" Text="Change icon…" />
-                <MenuFlyoutItem Click="OnMenuRenameProjectClick" Text="Rename…" />
-                <MenuFlyoutItem Click="OnMenuProjectSettingsClick" Text="Project settings…" />
-                <MenuFlyoutItem Click="OnMenuEditThemeClick" Text="Edit theme…" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuNewModuleClick" Text="New module…" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuExportProjectClick" Text="Export project…" />
-                <MenuFlyoutItem Click="OnMenuArchivedTasksClick" Text="Archived work items…" />
-                <MenuFlyoutItem x:Name="ManageProjectsMenuItem" Click="OnMenuManageProjectsClick" Text="Manage projects…" KeyboardAcceleratorTextOverride="Ctrl+Alt+P" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuArchiveProjectClick" Text="Archive project" />
-                <MenuFlyoutItem Click="OnMenuDeleteProjectClick" Text="Delete project…" />
-            </MenuBarItem>
-            <MenuBarItem x:Name="TaskMenuBarItem" Title="Task" AccessKey="T">
-                <MenuFlyoutItem Click="OnMenuTaskOpenClick" Text="Open…" KeyboardAcceleratorTextOverride="Ctrl+O" />
-                <MenuFlyoutItem Click="OnMenuTaskRenameClick" Text="Rename" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuTaskNextLaneClick" Text="Move to next lane" KeyboardAcceleratorTextOverride="Ctrl+]" />
-                <MenuFlyoutItem Click="OnMenuTaskPrevLaneClick" Text="Move to previous lane" KeyboardAcceleratorTextOverride="Ctrl+[" />
-                <MenuFlyoutItem Click="OnMenuTaskDoneClick" Text="Mark as done" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuTaskArchiveClick" Text="Archive task" />
-                <MenuFlyoutItem Click="OnMenuTaskDeleteClick" Text="Delete task…" />
-            </MenuBarItem>
-            <MenuBarItem x:Name="ViewMenuBarItem" Title="View" AccessKey="V">
-                <MenuFlyoutItem Click="OnMenuSearchClick" Text="Search…" KeyboardAcceleratorTextOverride="Ctrl+K" />
-                <MenuFlyoutSubItem x:Name="GoToProjectSubItem" Text="Go to project" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuHomeClick" Text="Home" />
-                <MenuFlyoutItem Click="OnMenuOverviewClick" Text="Overview" />
-                <MenuFlyoutItem Click="OnMenuBoardClick" Text="Board" />
-                <MenuFlyoutItem Click="OnMenuModulesClick" Text="Modules" />
-                <MenuFlyoutItem Click="OnMenuLabelsClick" Text="Labels" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem Click="OnMenuNextProjectClick" Text="Next project" />
-                <MenuFlyoutItem Click="OnMenuPrevProjectClick" Text="Previous project" />
-                <MenuFlyoutSeparator />
-                <MenuFlyoutItem
-                    x:Name="MenuTogglePageFrameItem"
-                    Click="OnMenuTogglePageFrameClick"
-                    Text="Hide page frame" />
-                <MenuFlyoutItem x:Name="MenuToggleSidebarItem" Click="OnMenuToggleSidebarClick" Text="Hide sidebar" KeyboardAcceleratorTextOverride="Ctrl+\" />
-            </MenuBarItem>
-        </MenuBar>
 
-        <Button
-            x:Name="ShowSidebarButton"
-            Grid.Row="1"
-            Margin="0,0,12,0"
-            HorizontalAlignment="Right"
-            VerticalAlignment="Center"
-            Visibility="Collapsed"
-            AutomationProperties.Name="Show sidebar"
-            ToolTipService.ToolTip="Show sidebar (Ctrl+\)"
-            Click="OnMenuToggleSidebarClick"
-            Style="{StaticResource BoardCircleButtonStyle}">
-            <FontIcon Glyph="&#xE700;" FontSize="14" />
-        </Button>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SidebarColumn" Width="248" />
                 <ColumnDefinition Width="*" />
@@ -117,21 +128,14 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition x:Name="SidebarNavRow" Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <RowDefinition x:Name="SidebarProjectsRow" Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock
-                        Grid.Row="0"
-                        Margin="6,6,6,10"
-                        FontSize="18"
-                        FontWeight="SemiBold"
-                        Foreground="{StaticResource SidebarPrimaryBrush}"
-                        Text="OpenBoard" />
 
                     <Button
                         x:Name="PaletteShortcutButton"
@@ -155,6 +159,7 @@
                     </Button>
 
                     <ScrollViewer
+                        x:Name="SidebarNavScroll"
                         Grid.Row="2"
                         Margin="0,0,0,10"
                         MaxHeight="260"
@@ -168,13 +173,6 @@
                         Grid.Row="3"
                         Margin="0,0,0,8"
                         Visibility="Collapsed">
-                        <TextBlock
-                            x:Name="ActiveProjectName"
-                            Margin="6,0,0,4"
-                            FontSize="12"
-                            FontWeight="SemiBold"
-                            Foreground="{StaticResource SidebarSecondaryBrush}"
-                            TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 
                     <Grid
@@ -184,18 +182,23 @@
                         ColumnDefinitions="*,Auto">
                         <TextBlock
                             Margin="6,0,0,0"
+                            VerticalAlignment="Center"
                             Style="{StaticResource SidebarSectionHeaderStyle}"
-                            Text="SPACES" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                            Text="Projects" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                             <HyperlinkButton
                                 Click="OnManageSpacesClick"
                                 Content="Manage"
-                                FontSize="11"
+                                FontSize="12"
+                                Padding="6,2"
+                                VerticalAlignment="Center"
                                 Foreground="{StaticResource SidebarSecondaryBrush}" />
                             <HyperlinkButton
                                 Click="OnAllSpacesClick"
                                 Content="All"
-                                FontSize="11"
+                                FontSize="12"
+                                Padding="6,2"
+                                VerticalAlignment="Center"
                                 Foreground="{StaticResource SidebarSecondaryBrush}" />
                         </StackPanel>
                     </Grid>
@@ -266,7 +269,7 @@
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Left"
                         Click="OnNewSpaceRevealClick"
-                        Content="New space"
+                        Content="New project"
                         Foreground="{StaticResource SidebarSecondaryBrush}"
                         Style="{StaticResource ObSubtleButtonStyle}"
                         Visibility="Collapsed" />
@@ -280,12 +283,12 @@
                         <TextBox
                             x:Name="NewProjectBox"
                             KeyDown="OnNewProjectKeyDown"
-                            PlaceholderText="New space"
+                            PlaceholderText="New project"
                             Style="{StaticResource SidebarTextBoxStyle}" />
                         <Button
                             x:Name="CreateProjectButton"
                             Click="OnCreateProjectClick"
-                            Content="Create space"
+                            Content="Create project"
                             Style="{StaticResource SidebarAccentButtonStyle}" />
                     </StackPanel>
 
@@ -318,7 +321,6 @@
                 x:Name="ContentHost"
                 Grid.Column="1"
                 Grid.ColumnSpan="2"
-                MinWidth="360"
                 Padding="10,8,14,14">
                 <Border
                     x:Name="PageCardShadow"

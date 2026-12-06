@@ -36,10 +36,9 @@
     <SolidColorBrush x:Key="OpenBoardInspectorBrush" Color="#26FFFFFF" />
 
     <Style x:Key="SidebarSectionHeaderStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{StaticResource SidebarSecondaryBrush}" />
-        <Setter Property="CharacterSpacing" Value="120" />
     </Style>
 
     <Style x:Key="SidebarAccentButtonStyle" TargetType="Button">
@@ -103,9 +102,8 @@
     </Style>
 
     <Style x:Key="OpenBoardSectionLabelStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="CharacterSpacing" Value="80" />
         <Setter Property="Foreground" Value="{StaticResource OpenBoardMutedBrush}" />
     </Style>
 

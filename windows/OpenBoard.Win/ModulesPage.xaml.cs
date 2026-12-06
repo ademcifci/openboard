@@ -14,6 +14,7 @@ public sealed partial class ModulesPage : Page
     public ModulesPage()
     {
         InitializeComponent();
+        PageScroll.SizeChanged += PageLayout.FitContent;
         Loaded += OnLoaded;
     }
 
@@ -132,13 +133,16 @@ public sealed partial class ModulesPage : Page
             .OrderBy(module => module.Name)
             .Select(module =>
             {
-                var count = _board!.Tasks.Count(task => task.ModuleId == module.Id);
+                var tasks = _board!.Tasks.Where(task => task.ModuleId == module.Id).ToList();
+                var doneCount = tasks.Count(task => _board.Lanes.Any(lane =>
+                    lane.Id == task.LaneId && lane.Status.Equals("done", StringComparison.OrdinalIgnoreCase)));
                 return new ModuleListRow(
                     module.Id,
                     module.Name,
-                    $"{count} task(s)",
+                    tasks.Count == 0 ? "No tasks yet" : $"{doneCount} of {tasks.Count} done",
                     module.Description,
-                    pinnedModules.Contains(module.Id));
+                    pinnedModules.Contains(module.Id),
+                    tasks.Count == 0 ? 0 : (double)doneCount / tasks.Count);
             })
             .ToList();
         await UiThread.InvokeAsync(DispatcherQueue, () => ModuleList.ItemsSource = rows);
@@ -146,7 +150,7 @@ public sealed partial class ModulesPage : Page
 
     private async void OnModulePinClick(object sender, RoutedEventArgs e)
     {
-        if (_args is null || sender is not Button { Tag: string id })
+        if (_args is null || sender is not FrameworkElement { Tag: string id })
         {
             return;
         }
@@ -183,7 +187,7 @@ public sealed partial class ModulesPage : Page
 
     private async void OnEditModuleClick(object sender, RoutedEventArgs e)
     {
-        if (_args is null || sender is not Button { Tag: ModuleListRow row })
+        if (_args is null || sender is not FrameworkElement { Tag: ModuleListRow row })
         {
             return;
         }
@@ -250,7 +254,7 @@ public sealed partial class ModulesPage : Page
 
     private async void OnDeleteModuleClick(object sender, RoutedEventArgs e)
     {
-        if (_args is null || sender is not Button { Tag: string id })
+        if (_args is null || sender is not FrameworkElement { Tag: string id })
         {
             return;
         }
@@ -289,7 +293,7 @@ public sealed partial class ModulesPage : Page
 
     private void OnModuleClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string id }
+        if (sender is FrameworkElement { Tag: string id }
             && App.MainWindowInstance is MainWindow shell)
         {
             shell.FocusBoardWithModule(id);

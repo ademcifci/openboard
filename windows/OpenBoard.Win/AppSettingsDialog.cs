@@ -84,6 +84,15 @@ public sealed class AppSettingsDialog : ContentDialog
             catch (Exception error) { backupStatus.Text = $"Backup failed: {error.Message}"; }
             finally { backupNow.IsEnabled = true; }
         };
+        var showStore = new Button { Content = "Show in Explorer" };
+        showStore.Click += (_, _) => MainWindow.ShowStoreInExplorer(storePath);
+        var pathStatus = DialogChrome.Hint(string.Empty);
+        var addToPath = new Button { Content = "Add openboard to PATH" };
+        addToPath.Click += (_, _) =>
+        {
+            try { pathStatus.Text = CliPath.AddToUserPath(); }
+            catch (Exception error) { pathStatus.Text = $"Could not change PATH: {error.Message}"; }
+        };
         var appearanceBox = WindowAppearance.BuildAppearanceCombo();
         appearanceBox.SelectionChanged += (_, _) =>
         {
@@ -128,12 +137,17 @@ public sealed class AppSettingsDialog : ContentDialog
             {
                 DialogChrome.Section("Data"),
                 DialogChrome.Mono(storePath),
+                showStore,
                 DialogChrome.EnsureLabeled(autoBackup),
                 backupNow,
                 showBackups,
                 lastBackup,
                 backupStatus,
                 DialogChrome.Hint("Import supports merge or replace (File menu). Export is the full store JSON."),
+                DialogChrome.Section("Command line"),
+                DialogChrome.Hint("openboard lets scripts and AI agents read and change your tasks."),
+                addToPath,
+                pathStatus,
                 DialogChrome.Section("Launch"),
                 DialogChrome.EnsureLabeled(launchBox),
                 DialogChrome.EnsureLabeled(defaultLayout),
@@ -153,14 +167,15 @@ public sealed class AppSettingsDialog : ContentDialog
                 DialogChrome.Section("Shortcuts"),
                 DialogChrome.Mono(
                     "Ctrl+K  Search · Ctrl+Shift+P  Projects · Ctrl+0  Home\n" +
-                    "Ctrl+1–4  Tabs · Ctrl+Alt+1–9  Jump to project\n" +
+                    "Ctrl+1–4  Tabs · Alt+1–9  Jump to project\n" +
                     "Ctrl+N  New task · Ctrl+Shift+N  New project\n" +
                     "Ctrl+Shift+I/E  Import / Export\n" +
                     "Ctrl+Alt+←/→  Previous / next project\n" +
                     "Ctrl+Alt+F  Toggle page frame · Ctrl+\\  Sidebar\n" +
                     "Ctrl+J / Ctrl+Shift+J  Next / previous task on board\n" +
                     "Ctrl+[ / Ctrl+]  Move task to previous / next lane\n" +
-                    "Ctrl+S  Save task · Ctrl+Enter  Mark done · Ctrl+O  Open task editor"),
+                    "Ctrl+S  Save task · Ctrl+Enter  Mark done · Ctrl+O  Open task editor\n" +
+                    "F2  Rename task · Delete  Delete task · Ctrl+,  Settings"),
                 DialogChrome.Hint("Board display (backlog column, done window, card fields) lives on the Board tab → Display."),
             },
         };
