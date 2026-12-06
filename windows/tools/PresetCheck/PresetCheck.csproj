@@ -9,5 +9,6 @@
     <Compile Include="../../OpenBoard.Win/DuePresets.cs" Link="DuePresets.cs" />
     <Compile Include="../../OpenBoard.Win/CliPath.cs" Link="CliPath.cs" />
     <Compile Include="../../OpenBoard.Win/ChecklistText.cs" Link="ChecklistText.cs" />
+    <Compile Include="../../OpenBoard.Win/ListContinuation.cs" Link="ListContinuation.cs" />
   </ItemGroup>
 </Project>

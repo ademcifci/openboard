@@ -83,6 +83,7 @@ try {
     if (-not $key) { throw "Could not read the seeded project key." }
     & $cli --store $store add $key "Keys test task" | Out-Null
     $notesTask = & $cli --store $store add $key "Checklist task" --notes "- [ ] first item" | ConvertFrom-Json
+    $listTask = & $cli --store $store add $key "List notes" | ConvertFrom-Json
     function Task-Count { @((& $cli --store $store tasks $key | ConvertFrom-Json)).Count }
 
     Push-Location $out
@@ -184,7 +185,7 @@ try {
             throw "No delete confirmation appeared. Focus: $($f.ControlType.ProgrammaticName) '$($f.Name)' / $($f.ClassName). Text on screen: $($seen -join ' | ')"
         }
         Send "{ESC}"
-        if ((Task-Count) -ne 2) { throw "Escape deleted the task." }
+        if ((Task-Count) -ne 3) { throw "Escape deleted the task." }
     }
 
     Step "Delete in the title field does not delete the task" {
@@ -195,7 +196,7 @@ try {
         Send "{DELETE}"
         $ask = [string]::Format("Delete {0}Keys test task{1} permanently? This cannot be undone.", [char]0x201C, [char]0x201D)
         if (Find-Text $ask 1500) { throw "Delete asked to delete the task while typing in its title." }
-        if ((Task-Count) -ne 2) { throw "The task is gone." }
+        if ((Task-Count) -ne 3) { throw "The task is gone." }
         Send "^z"   # put the title back; the panel refuses to switch tasks until autosave (about 2 s) has run
         Start-Sleep -Seconds 3.5
     }
@@ -248,6 +249,20 @@ try {
             # Compared as a ratio so display scaling does not matter.
             if ([Math]::Abs($r.Width - $r.Height) -gt 1.5) { throw "'$label' is $([int]$r.Width) x $([int]$r.Height) px, not square." }
         }
+    }
+
+    Step "Enter continues a list, numbers it, carries a checkbox, and ends the list on an empty item" {
+        $addNotes = [string]::Format("Add notes{0}", [char]0x2026)
+        Click-Card "List notes"
+        Start-Sleep -Milliseconds 700
+        Click-Card $addNotes   # empty notes show this; clicking it opens the editor
+        Start-Sleep -Milliseconds 700
+        # bullets: a, b, then an empty item ends the list; numbers: 1, 2, then ends; checklist: t, u
+        Send "- a{ENTER}b{ENTER}{ENTER}1. x{ENTER}y{ENTER}{ENTER}- {[} {]} t{ENTER}u"
+        Start-Sleep -Seconds 3.5   # autosave
+        $saved = ((& $cli --store $store show $listTask.id | ConvertFrom-Json).notes -replace "`r`n|`r", "`n")
+        $want = "- a`n- b`n1. x`n2. y`n- [ ] t`n- [ ] u"
+        if ($saved -ne $want) { throw "Saved notes were '$($saved -replace "`n", '\n')'." }
     }
 
     # Changes made outside the app (the command line, agents) must show up while it is open. This failed

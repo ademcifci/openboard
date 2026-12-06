@@ -12,9 +12,14 @@ $stage = Join-Path $dist "OpenBoard-$Version-win-x64"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $outRoot = Join-Path $here "OpenBoard.Win\bin\x64\Release\net8.0-windows10.0.26100.0\win-x64"
-$appDir = Get-ChildItem -Path $outRoot -Recurse -Directory | Where-Object {
-    Test-Path (Join-Path $_.FullName "OpenBoard.Win.exe")
-} | Select-Object -First 1
+# The exe is normally right in the output folder; fall back to a subfolder in case the layout changes.
+$appDir = if (Test-Path (Join-Path $outRoot "OpenBoard.Win.exe")) {
+    Get-Item -LiteralPath $outRoot
+} else {
+    Get-ChildItem -Path $outRoot -Recurse -Directory | Where-Object {
+        Test-Path (Join-Path $_.FullName "OpenBoard.Win.exe")
+    } | Select-Object -First 1
+}
 if (-not $appDir) {
     throw "Release build output not found under $outRoot"
 }

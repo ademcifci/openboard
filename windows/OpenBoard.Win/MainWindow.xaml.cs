@@ -104,6 +104,13 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        // Placement and clickable region follow the notice opening, closing and resizing, and the window resizing
+        // (the title bar re-publishes its own regions then). Queued low so they run after the title bar has.
+        void QueueNoticePlacement() =>
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateNoticePlacement);
+        ShellNotice.OpenChanged += (_, _) => QueueNoticePlacement();
+        ShellNotice.SizeChanged += (_, _) => QueueNoticePlacement();
+        RootGrid.SizeChanged += (_, _) => QueueNoticePlacement();
 
         AppWindow.SetIcon("Assets/AppIcon.ico");
         ApplyMinimumSize();
@@ -1783,11 +1790,14 @@ public sealed partial class MainWindow : Window
                     var conflictResult = await CheckEditConflictAsync();
                     var panelResult = await CheckPanelAutosaveAsync();
                     var notesSwapResult = await CheckNotesSwapAsync();
+                    // An earlier step may have left a notice open; its area is clickable by design, so close it first.
+                    ShellNotice.IsOpen = false;
+                    await Task.Delay(400);
                     var titleBarResult = CheckTitleBarRegions();
                     var markdownResult = CheckMarkdownPreview();
                     var moduleResult = await CheckNewModuleCommandAsync();
                     var settingsResult = await CheckSidebarPreferenceAsync();
-                    var chromeResult = CheckShellReadability();
+                    var chromeResult = CheckShellReadability() + " " + await CheckShellNoticeAsync();
                     await CaptureSelfTestViewAsync("modules");
                     await CaptureDialogGalleryAsync();
                     var overviewResult = await CheckOverviewAsync();
@@ -1976,6 +1986,67 @@ public sealed partial class MainWindow : Window
         encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied,
             (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96, bytes);
         await encoder.FlushAsync();
+    }
+
+    // A notice (errors stay until closed) floats in the title bar's empty middle: nothing moves when it appears,
+    // and it must not sit over the page, the menu, or the window buttons, and its close button must be clickable.
+    private async Task<string> CheckShellNoticeAsync()
+    {
+        Windows.Foundation.Rect Bounds(FrameworkElement element) => element.TransformToVisual(RootGrid)
+            .TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+
+        RootGrid.UpdateLayout();
+        var pageBefore = Bounds(PageArea);
+        ShowShellError("Layout check", "A notice must float in the title bar: nothing moves, nothing is covered.");
+        try
+        {
+            await Task.Delay(400); // the title bar updates its clickable regions after layout
+            RootGrid.UpdateLayout();
+            var notice = Bounds(ShellNotice);
+            var page = Bounds(PageArea);
+            var menu = Bounds(ShellMenuBar);
+            var scale = RootGrid.XamlRoot.RasterizationScale;
+            var captionButtonsLeft = RootGrid.ActualWidth - AppWindow.TitleBar.RightInset / scale;
+            if (notice.Height < 10)
+                throw new InvalidOperationException("The notice did not show.");
+            if (Math.Abs(page.Top - pageBefore.Top) > 0.5 || Math.Abs(page.Height - pageBefore.Height) > 0.5)
+                throw new InvalidOperationException($"The page moved when the notice appeared (top {pageBefore.Top:0} to {page.Top:0}, height {pageBefore.Height:0} to {page.Height:0}).");
+            if (notice.Bottom > page.Top + 0.5)
+                throw new InvalidOperationException($"The notice reaches {notice.Bottom:0} px down but the page starts at {page.Top:0}: it covers the page.");
+            if (notice.Left < menu.Right - 0.5)
+                throw new InvalidOperationException("The notice overlaps the menu bar.");
+            if (notice.Right > captionButtonsLeft + 0.5)
+                throw new InvalidOperationException("The notice overlaps the window buttons.");
+            var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+            var passthrough = source.GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough);
+            var close = Bounds(ShellNotice.Close);
+            var closeX = (close.X + close.Width / 2) * scale;
+            var closeY = (close.Y + close.Height / 2) * scale;
+            if (passthrough.Length > 0 && !passthrough.Any(rect =>
+                    closeX >= rect.X && closeX < rect.X + rect.Width && closeY >= rect.Y && closeY < rect.Y + rect.Height))
+                throw new InvalidOperationException("The notice's close button is in the title bar's drag area, so a click would drag the window. "
+                    + $"Close button centre ({closeX:0}, {closeY:0}) px; clickable regions: "
+                    + string.Join("; ", passthrough.Select(rect => $"{rect.X},{rect.Y} {rect.Width}x{rect.Height}")));
+            await CaptureSelfTestViewAsync("notice-error");
+            // Closing gives its area back to the window drag, and leaves the menu clickable.
+            var noticeCentreX = (notice.X + notice.Width / 2) * scale;
+            var noticeCentreY = (notice.Y + notice.Height / 2) * scale;
+            ShellNotice.IsOpen = false;
+            await Task.Delay(400);
+            passthrough = source.GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough);
+            bool Clickable(double x, double y) => passthrough.Any(rect =>
+                x >= rect.X && x < rect.X + rect.Width && y >= rect.Y && y < rect.Y + rect.Height);
+            if (Clickable(noticeCentreX, noticeCentreY))
+                throw new InvalidOperationException("After the notice closed its area still blocks dragging the window.");
+            if (!Clickable((menu.X + 20) * scale, (menu.Y + menu.Height / 2) * scale))
+                throw new InvalidOperationException("The menu bar stopped being clickable after a notice came and went.");
+            return $"Notice: floats in the title bar ({notice.Width:0} x {notice.Height:0}), page did not move, no overlap, close button clickable, area released on close.";
+        }
+        finally
+        {
+            ShellNotice.IsOpen = false;
+            RootGrid.UpdateLayout();
+        }
     }
 
     private string CheckShellReadability()
@@ -3469,6 +3540,45 @@ public sealed partial class MainWindow : Window
         ShellNotice.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error;
         ShellNotice.IsOpen = true;
         _noticeTimer?.Stop();
+    }
+
+    private readonly List<Windows.Graphics.RectInt32> _noticeRegions = [];
+
+    /// <summary>
+    /// Keeps the notice in the title bar's free middle (clear of the menu and the window buttons) and, while it
+    /// is open, marks its area clickable; the rest of the title bar keeps dragging the window. The area is removed
+    /// again when it closes.
+    /// </summary>
+    private void UpdateNoticePlacement()
+    {
+        if (RootGrid.XamlRoot is null)
+        {
+            return;
+        }
+
+        var scale = RootGrid.XamlRoot.RasterizationScale;
+        var menuRight = ShellMenuBar.TransformToVisual(RootGrid)
+            .TransformPoint(new Windows.Foundation.Point(ShellMenuBar.ActualWidth, 0)).X;
+        var windowButtons = AppWindow.TitleBar.RightInset / scale;
+        ShellNotice.Margin = new Thickness(menuRight + 12, 0, windowButtons + 12, 0);
+
+        var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        // What the title bar published (the menu), without our own earlier area.
+        var regions = source.GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough)
+            .Where(rect => !_noticeRegions.Contains(rect)).ToList();
+        _noticeRegions.Clear();
+        if (ShellNotice.IsOpen && ShellNotice.ActualWidth > 0)
+        {
+            var bounds = ShellNotice.TransformToVisual(RootGrid).TransformBounds(
+                new Windows.Foundation.Rect(0, 0, ShellNotice.ActualWidth, ShellNotice.ActualHeight));
+            var region = new Windows.Graphics.RectInt32(
+                (int)Math.Floor(bounds.X * scale), (int)Math.Floor(bounds.Y * scale),
+                (int)Math.Ceiling(bounds.Width * scale), (int)Math.Ceiling(bounds.Height * scale));
+            _noticeRegions.Add(region);
+            regions.Add(region);
+        }
+
+        source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, regions.ToArray());
     }
 
     private bool CanLeaveDirtyInspector()

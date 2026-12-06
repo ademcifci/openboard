@@ -113,6 +113,7 @@ public sealed class LiveMarkdownNotesControl : UserControl
         italic.Invoked += (_, args) => { WrapSelection("*", "*"); args.Handled = true; };
         _editor.KeyboardAccelerators.Add(bold);
         _editor.KeyboardAccelerators.Add(italic);
+        _editor.PreviewKeyDown += OnEditorPreviewKeyDown;
         _previewChrome.Tapped += OnPreviewTapped;
         GotFocus += (_, _) => SetFocusWithin(true);
         LostFocus += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -328,6 +329,32 @@ public sealed class LiveMarkdownNotesControl : UserControl
         _editor.SelectedText = $"[{label}](https://)";
         _editor.Select(start + label.Length + 3, 8);
         _editor.Focus(FocusState.Programmatic);
+    }
+
+    private static bool KeyIsDown(VirtualKey key) =>
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    // Enter on a list or quote line continues it (or ends it when the item is empty), as in other Markdown
+    // editors. Enter with Ctrl, Shift or Alt, a selection, or on any other line is left alone.
+    private void OnEditorPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter || _editor.SelectionLength != 0
+            || KeyIsDown(VirtualKey.Control) || KeyIsDown(VirtualKey.Shift) || KeyIsDown(VirtualKey.Menu))
+        {
+            return;
+        }
+
+        if (ListContinuation.OnEnter(_editor.Text, _editor.SelectionStart) is not { } edit)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        // Through the selection, so the TextBox keeps it as one undoable edit and raises TextChanged as usual.
+        _editor.Select(edit.Start, edit.Length);
+        _editor.SelectedText = edit.Replacement;
+        _editor.Select(edit.Start + edit.Replacement.Length, 0);
     }
 
     private void OnPreviewTapped(object sender, TappedRoutedEventArgs e)

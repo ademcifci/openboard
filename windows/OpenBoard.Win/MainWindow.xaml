@@ -108,9 +108,19 @@
             </TitleBar.LeftHeader>
         </TitleBar>
 
+        <!-- Floats over the title bar's empty middle: nothing moves when it appears and no button sits there.
+             MainWindow keeps its margins clear of the menu and window buttons, and marks its area clickable. -->
+        <local:ShellNoticeBar
+            x:Name="ShellNotice"
+            Grid.Row="0"
+            Margin="12,0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            IsClosable="True" />
 
 
-        <Grid Grid.Row="1">
+
+        <Grid x:Name="PageArea" Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SidebarColumn" Width="248" />
                 <ColumnDefinition Width="*" />
@@ -392,15 +402,6 @@
                 </Thumb.Template>
             </Thumb>
 
-
-            <InfoBar
-                x:Name="ShellNotice"
-                Grid.ColumnSpan="3"
-                Margin="12,8,12,0"
-                VerticalAlignment="Top"
-                IsClosable="True"
-                IsOpen="False"
-                Severity="Success" />
         </Grid>
     </Grid>
 </Window>
