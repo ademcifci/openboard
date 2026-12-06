@@ -17,7 +17,7 @@ OpenBoard for Windows (release version in `windows/VERSION`, now 0.2.0) covers t
 
 ## Pick up next
 
-1. **Publish release 0.2.0.** No GitHub release exists, so the README's "Download for Windows" link returns 404. No workflow builds or publishes releases any more (the Mac one is parked in `mac-reference/github-workflows/`, so pushing a tag no longer starts anything), so create it by hand: `gh release create v0.2.0` on `ademcifci/openboard-win` with `OpenBoard-Setup.exe`, the MSI and the zip (build them with `.\package.ps1 -Installer -Msi`, then run `.\tools\win-installers.ps1`). Fill the placeholders in `windows/dist/winget/OpenBoard.Wininstaller.yaml` (URL, SHA256) if you want winget. The installers are unsigned (SmartScreen may warn); code signing needs a certificate.
+1. **0.2.0 is published** (https://github.com/ademcifci/openboard-win/releases/tag/v0.2.0; installer, MSI, zip, SHA256SUMS). The final installers were rebuilt but not re-run through `win-installers.ps1` (it refuses when OpenBoard is installed on the account). For the next release: build, run that test on a clean account, `gh release create vX.Y.Z`. Fill the placeholders in `windows/dist/winget/OpenBoard.Wininstaller.yaml` if you want winget. Installers are unsigned.
 2. **Hands-on pass** over what only automation could not judge (list below), at 100, 125 and 150 % scaling, light and dark.
 3. **Measure** the Windows app's idle CPU and memory and its installed size; the README says they are not measured yet.
 4. **Accessibility pass** with Narrator, Windows contrast themes and enlarged system text. Automated checks cover selected contrast pairs and common dialogs only.
@@ -40,7 +40,7 @@ OpenBoard for Windows (release version in `windows/VERSION`, now 0.2.0) covers t
 - **Change detection:** SQLite's `PRAGMA data_version` only means something on a connection that stays open. The Windows FFI opens a new connection per call, so one long-lived connection per store is kept just for that pragma. Do not "simplify" it away; `board_version_changes_when_another_connection_writes_and_only_then` guards it.
 - **MSI:** WiX's up-to-date check ignores a changed version, so `package.ps1` clears `installer/msi/bin` and `obj` first. A per-user package must spell out `%LOCALAPPDATA%\Programs` (the Program Files folders were not redirected and the install failed). ICE03, ICE38, ICE64 and ICE91 are suppressed, with reasons in the project file; `win-installers.ps1` is what proves it installs.
 - **Title bar:** the `TitleBar` control measures its clickable regions once, so the notice is a separate element with its own clickable region added only while open (`UpdateNoticePlacement`). Putting it in `TitleBar.Content` leaves its close button unclickable and, once closed, stops the window dragging.
-- README screenshots live in `windows/shots/`; retake them with `.	ools\make-screenshots.ps1` (build first; uses real mouse and keys, so leave the machine alone). The sample data's due dates are fixed, so they show as overdue.
+- README screenshots live in `windows/shots/`; retake them with `.\tools\make-screenshots.ps1` (build first; uses real mouse and keys, so leave the machine alone). The sample data's due dates are fixed, so they show as overdue.
 - Shell windows and layouts are checked at 800 x 600 effective pixels (the minimum); do not design below it.
 
 ## Local checks
