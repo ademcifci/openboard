@@ -21,6 +21,10 @@ A small, native project manager for one person, on your Windows PC, with room fo
 > live in Igor's repository; a copy of its code is kept in [mac-reference/](mac-reference/README.md)
 > to read, and is not built or maintained here.
 
+<p align="center">
+  <img src="windows/shots/light-board-task.png" alt="The OpenBoard Kanban board with a work item open in the task panel (light theme)">
+</p>
+
 No accounts, no cloud, no seats. Your data stays in one file on your computer, and you can export it
 as JSON whenever you like.
 
@@ -61,6 +65,20 @@ app's idle CPU and memory haven't been measured yet.
 - **Keyboard first**: every action has a menu item, and most have a shortcut.
 
 Try it with test data: File › Import… and pick `samples/sample-data.json`.
+
+## Screenshots
+
+Taken from the app with `samples/sample-data.json`; light on the left, dark on the right
+(`windows/tools/make-screenshots.ps1` retakes them).
+
+| Light | Dark |
+| --- | --- |
+| ![Board](windows/shots/light-board.png) | ![Board](windows/shots/dark-board.png) |
+| ![List layout](windows/shots/light-list.png) | ![Task panel](windows/shots/dark-board-task.png) |
+| ![Home](windows/shots/light-home.png) | ![Home](windows/shots/dark-home.png) |
+| ![Modules](windows/shots/light-modules.png) | ![Modules](windows/shots/dark-modules.png) |
+| ![Labels](windows/shots/light-labels.png) | ![Labels](windows/shots/dark-labels.png) |
+| ![Command bar](windows/shots/light-command-bar.png) | ![Command bar](windows/shots/dark-command-bar.png) |
 
 ## Install
 

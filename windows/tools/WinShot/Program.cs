@@ -7,6 +7,7 @@ static class Program
 {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out RECT r, int size);
     [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr hWnd, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint dwFlags, int dx, int dy, uint dwData, UIntPtr dwExtraInfo);
@@ -69,10 +70,12 @@ static class Program
         GetWindowRect(proc.MainWindowHandle, out var rect);
         if (width is > 0 && height is > 0)
         {
-            MoveWindow(proc.MainWindowHandle, rect.Left, rect.Top, width.Value, height.Value, true);
+            MoveWindow(proc.MainWindowHandle, 60, 40, width.Value, height.Value, true);
             Thread.Sleep(500);
             GetWindowRect(proc.MainWindowHandle, out rect);
         }
+        // The visible frame, without the invisible resize border GetWindowRect includes.
+        if (DwmGetWindowAttribute(proc.MainWindowHandle, 9, out var visible, Marshal.SizeOf<RECT>()) == 0) rect = visible;
         int w = rect.Right - rect.Left, h = rect.Bottom - rect.Top;
         using var bmp = new Bitmap(w, h);
         using (var g = Graphics.FromImage(bmp))

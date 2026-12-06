@@ -40,7 +40,7 @@ OpenBoard for Windows (release version in `windows/VERSION`, now 0.2.0) covers t
 - **Change detection:** SQLite's `PRAGMA data_version` only means something on a connection that stays open. The Windows FFI opens a new connection per call, so one long-lived connection per store is kept just for that pragma. Do not "simplify" it away; `board_version_changes_when_another_connection_writes_and_only_then` guards it.
 - **MSI:** WiX's up-to-date check ignores a changed version, so `package.ps1` clears `installer/msi/bin` and `obj` first. A per-user package must spell out `%LOCALAPPDATA%\Programs` (the Program Files folders were not redirected and the install failed). ICE03, ICE38, ICE64 and ICE91 are suppressed, with reasons in the project file; `win-installers.ps1` is what proves it installs.
 - **Title bar:** the `TitleBar` control measures its clickable regions once, so the notice is a separate element with its own clickable region added only while open (`UpdateNoticePlacement`). Putting it in `TitleBar.Content` leaves its close button unclickable and, once closed, stops the window dragging.
-- The README has no screenshot: the old one was the Mac app's. Take a Windows one (a project with the sample data, light or dark) and add it under the title.
+- README screenshots live in `windows/shots/`; retake them with `.	ools\make-screenshots.ps1` (build first; uses real mouse and keys, so leave the machine alone). The sample data's due dates are fixed, so they show as overdue.
 - Shell windows and layouts are checked at 800 x 600 effective pixels (the minimum); do not design below it.
 
 ## Local checks
