@@ -1,0 +1,52 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!--
+    Per-user: installs to %LOCALAPPDATA%\Programs\OpenBoard and the current user's Start menu, no UAC prompt.
+    Do not change UpgradeCode: it is how a newer version finds the one it replaces.
+    Uninstalling removes the program only; projects live in %LOCALAPPDATA%\OpenBoard and stay.
+    Do not install this and OpenBoard-Setup.exe on the same account: both use the same folder.
+  -->
+  <Package
+    Name="OpenBoard"
+    Manufacturer="OpenBoard contributors"
+    Version="$(ProductVersion)"
+    UpgradeCode="14CCC0B8-09F5-4138-ACC9-AC00D612B4E5"
+    Scope="perUser"
+    Compressed="yes">
+
+    <SummaryInformation Description="OpenBoard for Windows" Comments="The Windows version of OpenBoard, created by igorsyrbu." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of OpenBoard is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(SourceDir)\Assets\AppIcon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ademcifci/openboard" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/ademcifci/openboard/issues" />
+    <Property Id="ARPCOMMENTS" Value="The Windows version of OpenBoard, created by igorsyrbu (https://github.com/igorsyrbu/openboard)" />
+
+    <!-- Spelled out: a per-user package does not reliably redirect the Program Files folders (a first version
+         tried to install to C:\Program Files and failed without administrator rights). -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="OpenBoard" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(SourceDir)\**" />
+    </ComponentGroup>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="StartMenuShortcut" Name="OpenBoard" Description="OpenBoard"
+                  Target="[INSTALLFOLDER]OpenBoard.Win.exe" WorkingDirectory="INSTALLFOLDER" />
+        <!-- A per-user component needs a registry value under HKCU as its key. -->
+        <RegistryValue Root="HKCU" Key="Software\OpenBoard" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="OpenBoard" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

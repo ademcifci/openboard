@@ -1,0 +1,28 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    The Windows Installer (MSI) package for OpenBoard: per-user, no administrator rights.
+    Build it with  .\package.ps1 -Version 1.2.3 -Msi  (from the windows folder), which stages the app and
+    passes SourceDir and InstallerVersion in. WiX comes from NuGet; nothing needs installing.
+  -->
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <OutputName>OpenBoard-Setup</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <SourceDir Condition="'$(SourceDir)' == ''">..\..\dist\OpenBoard-0.0.0-local-win-x64</SourceDir>
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">0.0.0</InstallerVersion>
+    <DefineConstants>$(DefineConstants);SourceDir=$(SourceDir);ProductVersion=$(InstallerVersion)</DefineConstants>
+    <!--
+      ICE03 flags the File table's Language column for the two WinUI runtime DLLs (Microsoft.ui.xaml.dll and
+      Microsoft.UI.Xaml.Phone.dll list ~100 languages, far past the column's length) and a few others. The data
+      is what the DLLs themselves declare, and WiX cannot override it, so the check is switched off and
+      the package is proven by real installs instead (see windows/README.md).
+    -->
+    <!--
+      ICE38, ICE64 and ICE91 are the roaming-profile checks for a per-user package: they want each component keyed
+      by an HKCU registry value instead of a file, and every folder in the profile removed on uninstall. For
+      an install to %LOCALAPPDATA% of ~540 files that is the accepted trade-off, and uninstall removes them all
+      (checked by a real uninstall).
+    -->
+    <SuppressIces>ICE03;ICE38;ICE64;ICE91</SuppressIces>
+  </PropertyGroup>
+</Project>

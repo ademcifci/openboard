@@ -80,8 +80,10 @@ and run it. It installs for your user (no administrator needed), adds a Start me
 appears in Settings › Apps, where you can uninstall it; uninstalling never deletes your projects. The
 installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC": choose
 **More info**, then **Run anyway**. A portable zip, `OpenBoard-<version>-win-x64.zip`, is on
-[Releases](https://github.com/ademcifci/openboard/releases) too. It needs Windows 10 version 1809 or
-later on a 64-bit Intel or AMD PC (ARM isn't built or tested yet).
+[Releases](https://github.com/ademcifci/openboard/releases) too, and an MSI for deployment tools,
+`OpenBoard-<version>-win-x64.msi` (`msiexec /i <file> /qn`; also per user). Use the installer or the MSI,
+not both. It needs Windows 10 version 1809 or later on a 64-bit Intel or AMD PC (ARM isn't built or
+tested yet).
 
 **What's different from the Mac** (the full list is in [windows/PARITY.md](windows/PARITY.md)):
 

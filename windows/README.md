@@ -37,11 +37,16 @@ This compiles `core` as `openboard_core.dll`, copies it to `runtimes/win-x64/nat
 
 ## Distribution
 
-Release build, portable zip, and installer:
+The release version is in the [VERSION](VERSION) file: edit it to bump the release. `package.ps1` uses it
+unless you pass `-Version`.
+
+Release build, portable zip, installer, and MSI:
 
 ```powershell
-.\package.ps1 -Version 1.2.3              # dist\OpenBoard-1.2.3-win-x64.zip
-.\package.ps1 -Version 1.2.3 -Installer   # also dist\OpenBoard-Setup.exe
+.\package.ps1                      # dist\OpenBoard-<version>-win-x64.zip
+.\package.ps1 -Installer           # also dist\OpenBoard-Setup.exe
+.\package.ps1 -Installer -Msi      # also dist\OpenBoard-<version>-win-x64.msi
+.\tools\win-installers.ps1         # installs, upgrades and uninstalls them for real, and checks the result
 ```
 
 The installer needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6 or later
@@ -55,6 +60,19 @@ projects in `%LOCALAPPDATA%\OpenBoard` stay. Silent install: `OpenBoard-Setup.ex
 always points at the newest release. The installer and the app are not code-signed, so SmartScreen
 may warn on first run. A winget manifest template for the installer lives in `dist/winget/`; the
 script prints the installer's SHA256 for it.
+
+**MSI.** For deployment tools there is also a Windows Installer package, `OpenBoard-<version>-win-x64.msi`
+(WiX 5, restored from NuGet, so nothing to install; the project is `installer/msi`). Like the `.exe` it is
+per user: no administrator rights, installs to `%LOCALAPPDATA%\Programs\OpenBoard`, adds a Start menu
+shortcut, appears in Settings › Apps, and keeps your projects when uninstalled. Silent install:
+`msiexec /i OpenBoard-0.2.0-win-x64.msi /qn`. A newer MSI upgrades an older one, and an older one is
+refused. It has no wizard, only a progress bar. Install the `.exe` or the MSI on an account, not both: they
+use the same folder.
+
+The MSI build turns off four WiX checks (ICE03, ICE38, ICE64, ICE91; reasons are in
+`installer/msi/OpenBoard.Msi.wixproj`), so `tools/win-installers.ps1` is what proves it installs,
+upgrades and uninstalls cleanly. Run it before releasing. It refuses to run if OpenBoard is already
+installed, and never touches your projects.
 
 ## Data location
 

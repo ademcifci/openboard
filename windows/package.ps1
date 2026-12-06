@@ -1,12 +1,18 @@
 # Builds Release and packs a portable zip for distribution/winget.
 # With -Installer it also builds dist\OpenBoard-Setup.exe (needs Inno Setup 6 or later: https://jrsoftware.org/isinfo.php).
+# With -Msi it also builds dist\OpenBoard-Setup.msi, a per-user Windows Installer package (WiX comes from NuGet).
+#
+# The version comes from the VERSION file next to this script (edit it to bump the release), or -Version.
 param(
-    [string]$Version = "0.0.0-local",
-    [switch]$Installer
+    [string]$Version = "",
+    [switch]$Installer,
+    [switch]$Msi
 )
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
+if (-not $Version) { $Version = (Get-Content -LiteralPath (Join-Path $here "VERSION") -Raw).Trim() }
+Write-Host "Packaging OpenBoard $Version"
 $dist = Join-Path $here "dist"
 $stage = Join-Path $dist "OpenBoard-$Version-win-x64"
 
@@ -55,6 +61,23 @@ if ($Installer) {
     $setup = Join-Path $dist "OpenBoard-Setup.exe"
     Write-Host "Created $setup"
     Write-Host "SHA256 $((Get-FileHash $setup -Algorithm SHA256).Hash)"
+}
+
+if ($Msi) {
+    # An MSI version is numeric (major.minor.build); a suffix such as -local is dropped.
+    $msiVersion = if ($Version -match '^\d+\.\d+\.\d+') { $Matches[0] } else { "0.0.0" }
+    $msiProject = Join-Path $here "installer\msi"
+    # WiX's up-to-date check ignores a changed version, so an old package would be reused: always start clean.
+    Remove-Item -LiteralPath (Join-Path $msiProject "bin"), (Join-Path $msiProject "obj") -Recurse -Force -ErrorAction SilentlyContinue
+    & dotnet build (Join-Path $msiProject "OpenBoard.Msi.wixproj") -c Release "-p:SourceDir=$stage" "-p:InstallerVersion=$msiVersion"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $built = Join-Path $msiProject "bin\Release\OpenBoard-Setup.msi"
+    if (-not (Test-Path $built)) { throw "The MSI was not produced at $built." }
+    # Unlike the installer .exe, the MSI keeps its version in the name, as the zip does.
+    $msiPath = Join-Path $dist "OpenBoard-$Version-win-x64.msi"
+    Copy-Item -LiteralPath $built -Destination $msiPath -Force
+    Write-Host "Created $msiPath (version $msiVersion)"
+    Write-Host "SHA256 $((Get-FileHash $msiPath -Algorithm SHA256).Hash)"
 }
 
 Write-Host "For winget: see dist/winget/OpenBoard.Wininstaller.yaml (update version, URL and SHA256 of the installer)"
