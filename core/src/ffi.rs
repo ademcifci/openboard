@@ -1,11 +1,12 @@
 //! A small C ABI for the Windows WinUI app until UniFFI has C# bindings.
 
 use std::alloc::{self, Layout};
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::ProjectStore;
 use crate::error::CoreError;
@@ -162,10 +163,32 @@ fn open_store(path: &str) -> Result<Arc<ProjectStore>, CoreError> {
     ProjectStore::open(path.to_string())
 }
 
+/// A change token for the store that works across calls.
+///
+/// Every call in this module opens its own connection and closes it. SQLite's `PRAGMA data_version` only means
+/// something on one connection that stays open (two reads on it differ when any other connection committed in
+/// between), so on a fresh connection it never shows another process's writes. One connection per store file is
+/// therefore kept open for the life of the process, and only that pragma is read from it. A write by this app's own
+/// per-call connections counts as "another connection" too, which costs at most one extra reload.
+fn watched_data_version(store: &ProjectStore) -> Result<i64, CoreError> {
+    let path = store.path();
+    if path == crate::store::IN_MEMORY {
+        return store.data_version();
+    }
+
+    static WATCHERS: OnceLock<Mutex<HashMap<String, rusqlite::Connection>>> = OnceLock::new();
+    let mut watchers = WATCHERS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !watchers.contains_key(path) {
+        watchers.insert(path.to_string(), rusqlite::Connection::open(path)?);
+    }
+
+    Ok(watchers[path].query_row("PRAGMA data_version", [], |row| row.get(0))?)
+}
+
 fn board_json(store: &ProjectStore, project_id: &str) -> Result<String, CoreError> {
     let lanes = store.lanes(project_id.to_string())?;
     let tasks = store.tasks(project_id.to_string())?;
-    let data_version = store.data_version()?;
+    let data_version = watched_data_version(store)?;
     json_string(&BoardJson { lanes, tasks, data_version })
 }
 
@@ -1535,6 +1558,39 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store = dir.join("OpenBoard.sqlite");
         (dir, CString::new(store.to_str().unwrap()).unwrap())
+    }
+
+    fn board_version(path: &CString, project_id: &str) -> i64 {
+        let project_id_c = CString::new(project_id).unwrap();
+        let raw =
+            unsafe { openboard_board_json(path.as_ptr() as *const c_char, project_id_c.as_ptr() as *const c_char) };
+        let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap().to_owned();
+        unsafe { openboard_string_free(raw) };
+        let board: serde_json::Value = serde_json::from_str(&text).unwrap();
+        board["data_version"].as_i64().unwrap_or_else(|| panic!("no data_version in {text}"))
+    }
+
+    // Every call here opens its own connection, so the board's version must come from something that outlives
+    // them: PRAGMA data_version on a fresh connection says nothing about other connections' writes.
+    #[test]
+    fn board_version_changes_when_another_connection_writes_and_only_then() {
+        let (dir, path) = temp_store();
+        let store = open_store(path.to_str().unwrap()).unwrap();
+        let project = store.create_project("Pickup".to_string()).unwrap();
+        let lane_id = store.lanes(project.id.clone()).unwrap()[0].id.clone();
+
+        let first = board_version(&path, &project.id);
+        assert_eq!(board_version(&path, &project.id), first, "nothing changed, so the version must not");
+
+        // The `openboard` command, an agent, or a second window: another connection commits.
+        let writer = open_store(path.to_str().unwrap()).unwrap();
+        writer.create_task(lane_id, "Added elsewhere".to_string(), true).unwrap();
+        drop(writer);
+
+        let after = board_version(&path, &project.id);
+        assert_ne!(after, first, "a commit from another connection must change the version");
+        assert_eq!(board_version(&path, &project.id), after, "and it must settle again once nothing else writes");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

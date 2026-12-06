@@ -250,6 +250,30 @@ try {
         }
     }
 
+    # Changes made outside the app (the command line, agents) must show up while it is open. This failed
+    # intermittently when the core read PRAGMA data_version on a fresh connection per call.
+    function Wait-ForCard([string] $title, [int] $timeoutMs = 10000) {
+        $cond = New-Object Windows.Automation.AndCondition(
+            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $title)),
+            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Text)))
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while ($timer.ElapsedMilliseconds -lt $timeoutMs) {
+            if ($main.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)) { return $timer.ElapsedMilliseconds }
+            Start-Sleep -Milliseconds 250
+        }
+        return -1
+    }
+
+    foreach ($case in @(@("Added from CLI right away", 0), @("Added from CLI after a pause", 4))) {
+        Step "A task added with the command line appears while the app is open ($($case[0]))" {
+            Start-Sleep -Seconds $case[1]
+            & $cli --store $store add $key $case[0] | Out-Null
+            $ms = Wait-ForCard $case[0]
+            if ($ms -lt 0) { throw "The card did not appear within 10 s." }
+            Write-Host "  appeared after about $ms ms"
+        }
+    }
+
     if ($app.HasExited) { $failures += "app exited during the run" }
 }
 finally {

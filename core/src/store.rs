@@ -18,6 +18,7 @@ pub const IN_MEMORY: &str = ":memory:";
 #[derive(uniffi::Object)]
 pub struct ProjectStore {
     connection: Mutex<Connection>,
+    path: String,
 }
 
 pub(crate) struct NewTaskFields {
@@ -208,7 +209,7 @@ impl ProjectStore {
             Connection::open(&path)?
         };
         db::prepare(&connection)?;
-        Ok(Arc::new(Self { connection: Mutex::new(connection) }))
+        Ok(Arc::new(Self { connection: Mutex::new(connection), path }))
     }
 
     pub fn projects(&self, include_archived: bool) -> Result<Vec<Project>, CoreError> {
@@ -839,6 +840,11 @@ impl ProjectStore {
 }
 
 impl ProjectStore {
+    /// The database file this store was opened on, or `:memory:`.
+    pub(crate) fn path(&self) -> &str {
+        &self.path
+    }
+
     fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
