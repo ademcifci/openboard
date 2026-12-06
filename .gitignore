@@ -19,6 +19,9 @@
 /docs/
 /RELEASING.md
 /CLAUDE.local.md
-/.claude/
+/.claude/*
+!/.claude/settings.json
 /site/clips/
 /tools/rename.sh
+/other-windows-port.md
+/screenshots-from-mac-version/
