@@ -9,6 +9,14 @@ OpenBoard's Windows port has the main project, board, task, search, import/expor
 3. Investigate the intermittent task-panel conflict-reload failure observed once during the dialog capture suite. Later runs passed, so the cause is not established; retain the existing draft and external-change safety checks.
 4. Complete a practical workflow pass for board and list dragging across lanes, import merge/replace, backup restore, and external CLI edits. Do not use the real store for destructive tests.
 
+## Still unverified by hand (after the UX review)
+
+- Alt access keys on the title-bar menu, and double-click maximise on the title bar (smoke only checks the passthrough rect).
+- A real Enter keystroke in the new task title (smoke calls the same submit path).
+- The 800 x 600 effective minimum window size at 150 % scaling and when moving between monitors (only 125 % was run).
+- The open label-colour flyout on Labels, and the labels flyout in the task panel.
+- Narrator and Windows contrast themes (see item 2).
+
 ## Local checks
 
 - From `windows/`, run `.\build.ps1 -Run` to build and launch the x64 app.
