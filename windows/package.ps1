@@ -1,6 +1,8 @@
 # Builds Release and packs a portable zip for distribution/winget.
+# With -Installer it also builds dist\OpenBoard-Setup.exe (needs Inno Setup 6 or later: https://jrsoftware.org/isinfo.php).
 param(
-    [string]$Version = "0.0.0-local"
+    [string]$Version = "0.0.0-local",
+    [switch]$Installer
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,4 +37,24 @@ if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
 
 Write-Host "Created $zip"
-Write-Host "For winget: see dist/winget/OpenBoard.Wininstaller.yaml (update version and SHA256)"
+
+if ($Installer) {
+    $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+    if (-not $iscc) {
+        $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe"
+        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+    if (-not $iscc) {
+        throw "Inno Setup was not found. Install it from https://jrsoftware.org/isinfo.php (or `winget install JRSoftware.InnoSetup`) and run again."
+    }
+
+    & $iscc "/DAppVersion=$Version" "/DSourceDir=$stage" "/DOutputDir=$dist" (Join-Path $here "installer\OpenBoard.iss")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $setup = Join-Path $dist "OpenBoard-Setup.exe"
+    Write-Host "Created $setup"
+    Write-Host "SHA256 $((Get-FileHash $setup -Algorithm SHA256).Hash)"
+}
+
+Write-Host "For winget: see dist/winget/OpenBoard.Wininstaller.yaml (update version, URL and SHA256 of the installer)"

@@ -2,6 +2,10 @@
 
 Native WinUI 3 app sharing the **Rust core** and **SQLite** format with the macOS OpenBoard.
 
+OpenBoard was created by [Igor Syrbu](https://github.com/igorsyrbu) ([igorsyrbu/openboard](https://github.com/igorsyrbu/openboard));
+this is its Windows version. The [main README](../README.md) says what the app does and how the
+Windows version differs from the Mac one, and [PARITY.md](PARITY.md) lists every feature on both.
+
 ## Prerequisites
 
 - [Rust](https://rustup.rs/) (stable)
@@ -33,13 +37,24 @@ This compiles `core` as `openboard_core.dll`, copies it to `runtimes/win-x64/nat
 
 ## Distribution
 
-Portable zip (for GitHub releases or winget):
+Release build, portable zip, and installer:
 
 ```powershell
-.\package.ps1 -Version 1.2.3
+.\package.ps1 -Version 1.2.3              # dist\OpenBoard-1.2.3-win-x64.zip
+.\package.ps1 -Version 1.2.3 -Installer   # also dist\OpenBoard-Setup.exe
 ```
 
-Output: `dist/OpenBoard-<version>-win-x64.zip`. A winget manifest template lives in `dist/winget/`.
+The installer needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6 or later
+(`winget install JRSoftware.InnoSetup`); its script is `installer/OpenBoard.iss`. It installs for the
+current user without administrator rights (to `%LOCALAPPDATA%\Programs\OpenBoard`, or all users if you
+choose that), adds a Start menu shortcut and an optional desktop one, registers an uninstaller in
+Settings › Apps, and upgrades an existing install in place. Uninstalling removes the program only; the
+projects in `%LOCALAPPDATA%\OpenBoard` stay. Silent install: `OpenBoard-Setup.exe /VERYSILENT /CURRENTUSER`.
+
+`OpenBoard-Setup.exe` has no version in its name, so `releases/latest/download/OpenBoard-Setup.exe`
+always points at the newest release. The installer and the app are not code-signed, so SmartScreen
+may warn on first run. A winget manifest template for the installer lives in `dist/winget/`; the
+script prints the installer's SHA256 for it.
 
 ## Data location
 
